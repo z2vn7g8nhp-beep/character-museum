@@ -1,0 +1,446 @@
+{
+  "entities": {
+    "UserVault": {
+      "title": "UserVault",
+      "description": "Private archive owner root document storing preferences and recent history.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "recentlyViewedVersionIds": { "type": "array", "description": "Up to 20 recently viewed character version IDs." },
+        "seededSample": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "displayName", "recentlyViewedVersionIds", "seededSample", "createdAt", "updatedAt"]
+    },
+    "CharacterIdentity": {
+      "title": "CharacterIdentity",
+      "description": "Canonical fictional character identity distinct from specific adaptations or versions.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "canonicalNameZh": { "type": "string", "maxLength": 160 },
+        "canonicalNameEn": { "type": "string", "maxLength": 160 },
+        "originalName": { "type": "string", "maxLength": 160 },
+        "primaryFranchiseId": { "type": "string", "maxLength": 128 },
+        "mantleOrTitle": { "type": "string", "maxLength": 160 },
+        "summary": { "type": "string", "maxLength": 2000 },
+        "isSample": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "canonicalNameZh", "canonicalNameEn", "originalName", "primaryFranchiseId", "mantleOrTitle", "summary", "isSample", "createdAt", "updatedAt"]
+    },
+    "CharacterVersion": {
+      "title": "CharacterVersion",
+      "description": "Specific universe or continuity incarnation of a CharacterIdentity with 14 structured encyclopedia sections.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "characterId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "accessionCode": { "type": "string", "maxLength": 40 },
+        "versionLabel": { "type": "string", "maxLength": 160 },
+        "displayNameZh": { "type": "string", "maxLength": 160 },
+        "displayNameEn": { "type": "string", "maxLength": 160 },
+        "originalName": { "type": "string", "maxLength": 160 },
+        "franchiseId": { "type": "string", "maxLength": 128 },
+        "universeId": { "type": "string", "maxLength": 128 },
+        "continuityId": { "type": "string", "maxLength": 128 },
+        "firstAppearanceWorkId": { "type": "string", "maxLength": 128 },
+        "primaryMedium": { "type": "string", "maxLength": 60 },
+        "portraitUrl": { "type": "string", "maxLength": 1000 },
+        "portraitCaption": { "type": "string", "maxLength": 300 },
+        "speciesIds": { "type": "array" },
+        "organizationIds": { "type": "array" },
+        "creatorIds": { "type": "array" },
+        "performerIds": { "type": "array" },
+        "sourceIds": { "type": "array" },
+        "sections": { "type": "object" },
+        "manuallyEditedSections": { "type": "array" },
+        "verificationStatus": { "type": "string", "enum": ["verified", "partial", "pending_review", "sample"] },
+        "isSample": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "characterId", "accessionCode", "versionLabel", "displayNameZh", "displayNameEn", "originalName", "franchiseId", "universeId", "continuityId", "firstAppearanceWorkId", "primaryMedium", "portraitUrl", "portraitCaption", "speciesIds", "organizationIds", "creatorIds", "performerIds", "sourceIds", "sections", "manuallyEditedSections", "verificationStatus", "isSample", "createdAt", "updatedAt"]
+    },
+    "AliasRecord": {
+      "title": "AliasRecord",
+      "description": "Alternate name, codename, epithet, or localized name linked to a character or version.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "characterId": { "type": "string", "maxLength": 128 },
+        "versionId": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 160 },
+        "kind": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "characterId", "versionId", "name", "kind", "createdAt", "updatedAt"]
+    },
+    "Franchise": {
+      "title": "Franchise",
+      "description": "Top-level IP / Franchise umbrella.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "nameZh": { "type": "string", "maxLength": 160 },
+        "nameEn": { "type": "string", "maxLength": 160 },
+        "description": { "type": "string", "maxLength": 2000 },
+        "isSample": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "nameZh", "nameEn", "description", "isSample", "createdAt", "updatedAt"]
+    },
+    "Universe": {
+      "title": "Universe",
+      "description": "Fictional universe belonging to a Franchise.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "franchiseId": { "type": "string", "maxLength": 128 },
+        "nameZh": { "type": "string", "maxLength": 160 },
+        "nameEn": { "type": "string", "maxLength": 160 },
+        "designation": { "type": "string", "maxLength": 100 },
+        "description": { "type": "string", "maxLength": 2000 },
+        "isSample": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "franchiseId", "nameZh", "nameEn", "designation", "description", "isSample", "createdAt", "updatedAt"]
+    },
+    "Continuity": {
+      "title": "Continuity",
+      "description": "Canonical timeline or adaptation continuity within a Universe.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "franchiseId": { "type": "string", "maxLength": 128 },
+        "universeId": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 160 },
+        "medium": { "type": "string", "maxLength": 60 },
+        "description": { "type": "string", "maxLength": 2000 },
+        "isSample": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "franchiseId", "universeId", "name", "medium", "description", "isSample", "createdAt", "updatedAt"]
+    },
+    "Work": {
+      "title": "Work",
+      "description": "Individual media work (Film, TV Series, Comic Series, Game, Novel).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "franchiseId": { "type": "string", "maxLength": 128 },
+        "universeId": { "type": "string", "maxLength": 128 },
+        "continuityId": { "type": "string", "maxLength": 128 },
+        "titleZh": { "type": "string", "maxLength": 200 },
+        "titleEn": { "type": "string", "maxLength": 200 },
+        "workType": { "type": "string", "maxLength": 40 },
+        "releaseYear": { "type": "string", "maxLength": 32 },
+        "synopsis": { "type": "string", "maxLength": 3000 },
+        "creatorIds": { "type": "array" },
+        "isSample": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "franchiseId", "universeId", "continuityId", "titleZh", "titleEn", "workType", "releaseYear", "synopsis", "creatorIds", "isSample", "createdAt", "updatedAt"]
+    },
+    "WorkUnit": {
+      "title": "WorkUnit",
+      "description": "Sub-unit of a work (Season, Episode, Comic Issue, Chapter, Expansion).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "workId": { "type": "string", "maxLength": 128 },
+        "unitType": { "type": "string", "maxLength": 40 },
+        "unitNumber": { "type": "string", "maxLength": 40 },
+        "title": { "type": "string", "maxLength": 200 },
+        "releaseDate": { "type": "string", "maxLength": 40 },
+        "summary": { "type": "string", "maxLength": 2000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "workId", "unitType", "unitNumber", "title", "releaseDate", "summary", "createdAt", "updatedAt"]
+    },
+    "Appearance": {
+      "title": "Appearance",
+      "description": "Bidirectional appearance record linking a CharacterVersion to a Work or WorkUnit.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "versionId": { "type": "string", "maxLength": 128 },
+        "workId": { "type": "string", "maxLength": 128 },
+        "workUnitId": { "type": "string", "maxLength": 128 },
+        "performerId": { "type": "string", "maxLength": 128 },
+        "role": { "type": "string", "maxLength": 60 },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "sourceIds": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "versionId", "workId", "workUnitId", "performerId", "role", "notes", "sourceIds", "createdAt", "updatedAt"]
+    },
+    "Relationship": {
+      "title": "Relationship",
+      "description": "Bidirectional relationship between two CharacterVersions.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "sourceVersionId": { "type": "string", "maxLength": 128 },
+        "targetVersionId": { "type": "string", "maxLength": 128 },
+        "targetDisplayName": { "type": "string", "maxLength": 160 },
+        "relationType": { "type": "string", "maxLength": 60 },
+        "description": { "type": "string", "maxLength": 1500 },
+        "sourceIds": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "sourceVersionId", "targetVersionId", "targetDisplayName", "relationType", "description", "sourceIds", "createdAt", "updatedAt"]
+    },
+    "TimelineEvent": {
+      "title": "TimelineEvent",
+      "description": "Chronological event in a CharacterVersion biography.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "versionId": { "type": "string", "maxLength": 128 },
+        "workId": { "type": "string", "maxLength": 128 },
+        "locationId": { "type": "string", "maxLength": 128 },
+        "orderIndex": { "type": "number" },
+        "eraOrDate": { "type": "string", "maxLength": 100 },
+        "title": { "type": "string", "maxLength": 200 },
+        "description": { "type": "string", "maxLength": 2000 },
+        "sourceIds": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "versionId", "workId", "locationId", "orderIndex", "eraOrDate", "title", "description", "sourceIds", "createdAt", "updatedAt"]
+    },
+    "Organization": {
+      "title": "Organization",
+      "description": "Faction, guild, team, house, or institution.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "universeId": { "type": "string", "maxLength": 128 },
+        "nameZh": { "type": "string", "maxLength": 160 },
+        "nameEn": { "type": "string", "maxLength": 160 },
+        "description": { "type": "string", "maxLength": 2000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "universeId", "nameZh", "nameEn", "description", "createdAt", "updatedAt"]
+    },
+    "Species": {
+      "title": "Species",
+      "description": "Biological or supernatural species classification.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "universeId": { "type": "string", "maxLength": 128 },
+        "nameZh": { "type": "string", "maxLength": 160 },
+        "nameEn": { "type": "string", "maxLength": 160 },
+        "description": { "type": "string", "maxLength": 1500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "universeId", "nameZh", "nameEn", "description", "createdAt", "updatedAt"]
+    },
+    "Ability": {
+      "title": "Ability",
+      "description": "Power, skill, or martial discipline tied to a CharacterVersion.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "versionId": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 160 },
+        "category": { "type": "string", "maxLength": 60 },
+        "description": { "type": "string", "maxLength": 1500 },
+        "sourceIds": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "versionId", "name", "category", "description", "sourceIds", "createdAt", "updatedAt"]
+    },
+    "Equipment": {
+      "title": "Equipment",
+      "description": "Weapon, artifact, vehicle, or suit linked to a CharacterVersion.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "versionId": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 160 },
+        "category": { "type": "string", "maxLength": 60 },
+        "description": { "type": "string", "maxLength": 1500 },
+        "sourceIds": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "versionId", "name", "category", "description", "sourceIds", "createdAt", "updatedAt"]
+    },
+    "Location": {
+      "title": "Location",
+      "description": "Fictional planet, city, or landmark.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "universeId": { "type": "string", "maxLength": 128 },
+        "nameZh": { "type": "string", "maxLength": 160 },
+        "nameEn": { "type": "string", "maxLength": 160 },
+        "description": { "type": "string", "maxLength": 1500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "universeId", "nameZh", "nameEn", "description", "createdAt", "updatedAt"]
+    },
+    "Creator": {
+      "title": "Creator",
+      "description": "Author, director, illustrator, or game designer.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "maxLength": 160 },
+        "role": { "type": "string", "maxLength": 100 },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "name", "role", "notes", "createdAt", "updatedAt"]
+    },
+    "Performer": {
+      "title": "Performer",
+      "description": "Live-action actor, voice artist, or motion capture performer.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "maxLength": 160 },
+        "medium": { "type": "string", "maxLength": 60 },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "name", "medium", "notes", "createdAt", "updatedAt"]
+    },
+    "SourceRecord": {
+      "title": "SourceRecord",
+      "description": "Citation and provenance record for facts and research.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "maxLength": 240 },
+        "url": { "type": "string", "maxLength": 1000 },
+        "sourceType": { "type": "string", "enum": ["official", "primary_work", "creator_interview", "wiki_community", "secondary_analysis"] },
+        "credibility": { "type": "string", "enum": ["verified", "primary", "community", "unverified"] },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "accessedAt": { "type": "string", "maxLength": 60 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "title", "url", "sourceType", "credibility", "notes", "accessedAt", "createdAt", "updatedAt"]
+    },
+    "MediaAsset": {
+      "title": "MediaAsset",
+      "description": "Gallery image asset with provenance and copyright attribution.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "versionId": { "type": "string", "maxLength": 128 },
+        "workId": { "type": "string", "maxLength": 128 },
+        "category": { "type": "string", "enum": ["portrait", "still", "costume", "era", "user_upload"] },
+        "url": { "type": "string", "maxLength": 1000 },
+        "title": { "type": "string", "maxLength": 200 },
+        "caption": { "type": "string", "maxLength": 500 },
+        "sourceAttribution": { "type": "string", "maxLength": 300 },
+        "copyrightNotice": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "versionId", "workId", "category", "url", "title", "caption", "sourceAttribution", "copyrightNotice", "createdAt", "updatedAt"]
+    },
+    "UserCollection": {
+      "title": "UserCollection",
+      "description": "Private user-curated custom folder of CharacterVersions.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "maxLength": 120 },
+        "description": { "type": "string", "maxLength": 1000 },
+        "versionIds": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "name", "description", "versionIds", "createdAt", "updatedAt"]
+    },
+    "UserNoteRecord": {
+      "title": "UserNoteRecord",
+      "description": "Private collector annotation, favorite/saved status, rating, tags, and notes stored separately from public encyclopedia entries.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "versionId": { "type": "string", "maxLength": 128 },
+        "isFavorite": { "type": "boolean" },
+        "isSaved": { "type": "boolean" },
+        "rating": { "type": "number" },
+        "personalTags": { "type": "array" },
+        "notes": { "type": "string", "maxLength": 8000 },
+        "cardMotto": { "type": "string", "maxLength": 240 },
+        "privateImageUrls": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "versionId", "isFavorite", "isSaved", "rating", "personalTags", "notes", "cardMotto", "privateImageUrls", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": { "schema": { "$ref": "#/entities/UserVault" }, "description": "Private archive owner vault root document." },
+    "/users/{userId}/characters/{docId}": { "schema": { "$ref": "#/entities/CharacterIdentity" }, "description": "Canonical character identities." },
+    "/users/{userId}/characterVersions/{docId}": { "schema": { "$ref": "#/entities/CharacterVersion" }, "description": "Continuity-specific character versions." },
+    "/users/{userId}/aliases/{docId}": { "schema": { "$ref": "#/entities/AliasRecord" }, "description": "Character and version aliases." },
+    "/users/{userId}/franchises/{docId}": { "schema": { "$ref": "#/entities/Franchise" }, "description": "Franchises and IPs." },
+    "/users/{userId}/universes/{docId}": { "schema": { "$ref": "#/entities/Universe" }, "description": "Fictional universes." },
+    "/users/{userId}/continuities/{docId}": { "schema": { "$ref": "#/entities/Continuity" }, "description": "Continuities and timelines." },
+    "/users/{userId}/works/{docId}": { "schema": { "$ref": "#/entities/Work" }, "description": "Films, TV series, comics, games, and novels." },
+    "/users/{userId}/workUnits/{docId}": { "schema": { "$ref": "#/entities/WorkUnit" }, "description": "Seasons, episodes, issues, and chapters." },
+    "/users/{userId}/appearances/{docId}": { "schema": { "$ref": "#/entities/Appearance" }, "description": "Character version appearances in works." },
+    "/users/{userId}/relationships/{docId}": { "schema": { "$ref": "#/entities/Relationship" }, "description": "Bidirectional character relationships." },
+    "/users/{userId}/timelineEvents/{docId}": { "schema": { "$ref": "#/entities/TimelineEvent" }, "description": "Chronological character events." },
+    "/users/{userId}/organizations/{docId}": { "schema": { "$ref": "#/entities/Organization" }, "description": "Fictional organizations and factions." },
+    "/users/{userId}/species/{docId}": { "schema": { "$ref": "#/entities/Species" }, "description": "Species entries." },
+    "/users/{userId}/abilities/{docId}": { "schema": { "$ref": "#/entities/Ability" }, "description": "Character powers and skills." },
+    "/users/{userId}/equipment/{docId}": { "schema": { "$ref": "#/entities/Equipment" }, "description": "Weapons and equipment." },
+    "/users/{userId}/locations/{docId}": { "schema": { "$ref": "#/entities/Location" }, "description": "Fictional locations." },
+    "/users/{userId}/creators/{docId}": { "schema": { "$ref": "#/entities/Creator" }, "description": "Creators and authors." },
+    "/users/{userId}/performers/{docId}": { "schema": { "$ref": "#/entities/Performer" }, "description": "Actors and voice performers." },
+    "/users/{userId}/sources/{docId}": { "schema": { "$ref": "#/entities/SourceRecord" }, "description": "Source citations and credibility records." },
+    "/users/{userId}/mediaAssets/{docId}": { "schema": { "$ref": "#/entities/MediaAsset" }, "description": "Gallery images with copyright and provenance." },
+    "/users/{userId}/collections/{docId}": { "schema": { "$ref": "#/entities/UserCollection" }, "description": "Private user collections." },
+    "/users/{userId}/userNotes/{docId}": { "schema": { "$ref": "#/entities/UserNoteRecord" }, "description": "Private collector notes, favorites, and ratings." }
+  }
+}

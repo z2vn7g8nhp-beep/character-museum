@@ -1,0 +1,702 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 1 / Global Safety Net: Default-deny catch-all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core Primitives
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isOwner(userId) {
+      return isVerifiedUser() && request.auth.uid == userId;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isStr(val, maxLen) {
+      return val is string && val.size() <= maxLen;
+    }
+
+    function isNonEmptyStr(val, maxLen) {
+      return val is string && val.size() >= 1 && val.size() <= maxLen;
+    }
+
+    function isStringList(val, maxItems) {
+      return val is list && val.size() <= maxItems && (val.size() == 0 || val[0] is string);
+    }
+
+    function hasValidVault(userId) {
+      return exists(/databases/$(database)/documents/users/$(userId));
+    }
+
+    // Entity Validation Blueprints (synchronized with firebase-blueprint.json)
+
+    function isValidUserVault(data, userId) {
+      return data.keys().hasAll(['ownerId', 'displayName', 'recentlyViewedVersionIds', 'seededSample', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'displayName', 'recentlyViewedVersionIds', 'seededSample', 'createdAt', 'updatedAt'])
+        && data.ownerId == userId
+        && isValidId(data.ownerId)
+        && isStr(data.displayName, 120)
+        && isStringList(data.recentlyViewedVersionIds, 20)
+        && data.seededSample is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCharacter(data, userId, docId) {
+      return data.keys().hasAll(['id', 'ownerId', 'canonicalNameZh', 'canonicalNameEn', 'originalName', 'primaryFranchiseId', 'mantleOrTitle', 'summary', 'isSample', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ownerId', 'canonicalNameZh', 'canonicalNameEn', 'originalName', 'primaryFranchiseId', 'mantleOrTitle', 'summary', 'isSample', 'createdAt', 'updatedAt'])
+        && data.id == docId
+        && data.ownerId == userId
+        && isStr(data.canonicalNameZh, 160)
+        && isStr(data.canonicalNameEn, 160)
+        && isStr(data.originalName, 160)
+        && isStr(data.primaryFranchiseId, 128)
+        && isStr(data.mantleOrTitle, 160)
+        && isStr(data.summary, 2000)
+        && data.isSample is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCharacterVersion(data, userId, docId) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'characterId', 'accessionCode', 'versionLabel',
+          'displayNameZh', 'displayNameEn', 'originalName', 'franchiseId',
+          'universeId', 'continuityId', 'firstAppearanceWorkId', 'primaryMedium',
+          'portraitUrl', 'portraitCaption', 'speciesIds', 'organizationIds',
+          'creatorIds', 'performerIds', 'sourceIds', 'sections',
+          'manuallyEditedSections', 'verificationStatus', 'isSample',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'ownerId', 'characterId', 'accessionCode', 'versionLabel',
+          'displayNameZh', 'displayNameEn', 'originalName', 'franchiseId',
+          'universeId', 'continuityId', 'firstAppearanceWorkId', 'primaryMedium',
+          'portraitUrl', 'portraitCaption', 'speciesIds', 'organizationIds',
+          'creatorIds', 'performerIds', 'sourceIds', 'sections',
+          'manuallyEditedSections', 'verificationStatus', 'isSample',
+          'createdAt', 'updatedAt'
+        ])
+        && data.id == docId
+        && data.ownerId == userId
+        && isValidId(data.characterId)
+        && isStr(data.accessionCode, 40)
+        && isNonEmptyStr(data.versionLabel, 160)
+        && isStr(data.displayNameZh, 160)
+        && isStr(data.displayNameEn, 160)
+        && isStr(data.originalName, 160)
+        && isStr(data.franchiseId, 128)
+        && isStr(data.universeId, 128)
+        && isStr(data.continuityId, 128)
+        && isStr(data.firstAppearanceWorkId, 128)
+        && isStr(data.primaryMedium, 60)
+        && isStr(data.portraitUrl, 1000)
+        && isStr(data.portraitCaption, 300)
+        && isStringList(data.speciesIds, 20)
+        && isStringList(data.organizationIds, 40)
+        && isStringList(data.creatorIds, 30)
+        && isStringList(data.performerIds, 30)
+        && isStringList(data.sourceIds, 60)
+        && data.sections is map
+        && data.sections.size() <= 20
+        && isStringList(data.manuallyEditedSections, 20)
+        && data.verificationStatus in ['verified', 'partial', 'pending_review', 'sample']
+        && data.isSample is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAlias(data, userId, docId) {
+      return data.keys().hasAll(['id', 'ownerId', 'characterId', 'versionId', 'name', 'kind', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ownerId', 'characterId', 'versionId', 'name', 'kind', 'createdAt', 'updatedAt'])
+        && data.id == docId && data.ownerId == userId
+        && isStr(data.characterId, 128) && isStr(data.versionId, 128)
+        && isNonEmptyStr(data.name, 160) && isStr(data.kind, 40)
+        && data.createdAt is timestamp && data.updatedAt is timestamp;
+    }
+
+    function isValidFranchise(data, userId, docId) {
+      return data.keys().hasAll(['id', 'ownerId', 'nameZh', 'nameEn', 'description', 'isSample', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ownerId', 'nameZh', 'nameEn', 'description', 'isSample', 'createdAt', 'updatedAt'])
+        && data.id == docId && data.ownerId == userId
+        && isStr(data.nameZh, 160) && isStr(data.nameEn, 160)
+        && isStr(data.description, 2000) && data.isSample is bool
+        && data.createdAt is timestamp && data.updatedAt is timestamp;
+    }
+
+    function isValidUniverse(data, userId, docId) {
+      return data.keys().hasAll(['id', 'ownerId', 'franchiseId', 'nameZh', 'nameEn', 'designation', 'description', 'isSample', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ownerId', 'franchiseId', 'nameZh', 'nameEn', 'designation', 'description', 'isSample', 'createdAt', 'updatedAt'])
+        && data.id == docId && data.ownerId == userId
+        && isStr(data.franchiseId, 128) && isStr(data.nameZh, 160) && isStr(data.nameEn, 160)
+        && isStr(data.designation, 100) && isStr(data.description, 2000) && data.isSample is bool
+        && data.createdAt is timestamp && data.updatedAt is timestamp;
+    }
+
+    function isValidContinuity(data, userId, docId) {
+      return data.keys().hasAll(['id', 'ownerId', 'franchiseId', 'universeId', 'name', 'medium', 'description', 'isSample', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ownerId', 'franchiseId', 'universeId', 'name', 'medium', 'description', 'isSample', 'createdAt', 'updatedAt'])
+        && data.id == docId && data.ownerId == userId
+        && isStr(data.franchiseId, 128) && isStr(data.universeId, 128)
+        && isNonEmptyStr(data.name, 160) && isStr(data.medium, 60)
+        && isStr(data.description, 2000) && data.isSample is bool
+        && data.createdAt is timestamp && data.updatedAt is timestamp;
+    }
+
+    function isValidWork(data, userId, docId) {
+      return data.keys().hasAll(['id', 'ownerId', 'franchiseId', 'universeId', 'continuityId', 'titleZh', 'titleEn', 'workType', 'releaseYear', 'synopsis', 'creatorIds', 'isSample', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ownerId', 'franchiseId', 'universeId', 'continuityId', 'titleZh', 'titleEn', 'workType', 'releaseYear', 'synopsis', 'creatorIds', 'isSample', 'createdAt', 'updatedAt'])
+        && data.id == docId && data.ownerId == userId
+        && isStr(data.franchiseId, 128) && isStr(data.universeId, 128) && isStr(data.continuityId, 128)
+        && isStr(data.titleZh, 200) && isStr(data.titleEn, 200)
+        && isStr(data.workType, 40) && isStr(data.releaseYear, 32)
+        && isStr(data.synopsis, 3000) && isStringList(data.creatorIds, 30) && data.isSample is bool
+        && data.createdAt is timestamp && data.updatedAt is timestamp;
+    }
+
+    function isValidWorkUnit(data, userId, docId) {
+      return data.keys().hasAll(['id', 'ownerId', 'workId', 'unitType', 'unitNumber', 'title', 'releaseDate', 'summary', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ownerId', 'workId', 'unitType', 'unitNumber', 'title', 'releaseDate', 'summary', 'createdAt', 'updatedAt'])
+        && data.id == docId && data.ownerId == userId
+        && isStr(data.workId, 128) && isStr(data.unitType, 40) && isStr(data.unitNumber, 40)
+        && isNonEmptyStr(data.title, 200) && isStr(data.releaseDate, 40) && isStr(data.summary, 2000)
+        && data.createdAt is timestamp && data.updatedAt is timestamp;
+    }
+
+    function isValidAppearance(data, userId, docId) {
+      return data.keys().hasAll(['id', 'ownerId', 'versionId', 'workId', 'workUnitId', 'performerId', 'role', 'notes', 'sourceIds', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ownerId', 'versionId', 'workId', 'workUnitId', 'performerId', 'role', 'notes', 'sourceIds', 'createdAt', 'updatedAt'])
+        && data.id == docId && data.ownerId == userId
+        && isStr(data.versionId, 128) && isStr(data.workId, 128)
+        && isStr(data.workUnitId, 128) && isStr(data.performerId, 128)
+        && isStr(data.role, 60) && isStr(data.notes, 1000) && isStringList(data.sourceIds, 20)
+        && data.createdAt is timestamp && data.updatedAt is timestamp;
+    }
+
+    function isValidRelationship(data, userId, docId) {
+      return data.keys().hasAll(['id', 'ownerId', 'sourceVersionId', 'targetVersionId', 'targetDisplayName', 'relationType', 'description', 'sourceIds', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ownerId', 'sourceVersionId', 'targetVersionId', 'targetDisplayName', 'relationType', 'description', 'sourceIds', 'createdAt', 'updatedAt'])
+        && data.id == docId && data.ownerId == userId
+        && isStr(data.sourceVersionId, 128) && isStr(data.targetVersionId, 128)
+        && isNonEmptyStr(data.targetDisplayName, 160) && isStr(data.relationType, 60)
+        && isStr(data.description, 1500) && isStringList(data.sourceIds, 20)
+        && data.createdAt is timestamp && data.updatedAt is timestamp;
+    }
+
+    function isValidTimelineEvent(data, userId, docId) {
+      return data.keys().hasAll(['id', 'ownerId', 'versionId', 'workId', 'locationId', 'orderIndex', 'eraOrDate', 'title', 'description', 'sourceIds', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ownerId', 'versionId', 'workId', 'locationId', 'orderIndex', 'eraOrDate', 'title', 'description', 'sourceIds', 'createdAt', 'updatedAt'])
+        && data.id == docId && data.ownerId == userId
+        && isStr(data.versionId, 128) && isStr(data.workId, 128) && isStr(data.locationId, 128)
+        && data.orderIndex is number
+        && isStr(data.eraOrDate, 100) && isNonEmptyStr(data.title, 200)
+        && isStr(data.description, 2000) && isStringList(data.sourceIds, 20)
+        && data.createdAt is timestamp && data.updatedAt is timestamp;
+    }
+
+    function isValidOrganization(data, userId, docId) {
+      return data.keys().hasAll(['id', 'ownerId', 'universeId', 'nameZh', 'nameEn', 'description', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ownerId', 'universeId', 'nameZh', 'nameEn', 'description', 'createdAt', 'updatedAt'])
+        && data.id == docId && data.ownerId == userId
+        && isStr(data.universeId, 128) && isStr(data.nameZh, 160) && isStr(data.nameEn, 160)
+        && isStr(data.description, 2000)
+        && data.createdAt is timestamp && data.updatedAt is timestamp;
+    }
+
+    function isValidSpecies(data, userId, docId) {
+      return data.keys().hasAll(['id', 'ownerId', 'universeId', 'nameZh', 'nameEn', 'description', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ownerId', 'universeId', 'nameZh', 'nameEn', 'description', 'createdAt', 'updatedAt'])
+        && data.id == docId && data.ownerId == userId
+        && isStr(data.universeId, 128) && isStr(data.nameZh, 160) && isStr(data.nameEn, 160)
+        && isStr(data.description, 1500)
+        && data.createdAt is timestamp && data.updatedAt is timestamp;
+    }
+
+    function isValidAbility(data, userId, docId) {
+      return data.keys().hasAll(['id', 'ownerId', 'versionId', 'name', 'category', 'description', 'sourceIds', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ownerId', 'versionId', 'name', 'category', 'description', 'sourceIds', 'createdAt', 'updatedAt'])
+        && data.id == docId && data.ownerId == userId
+        && isStr(data.versionId, 128) && isNonEmptyStr(data.name, 160)
+        && isStr(data.category, 60) && isStr(data.description, 1500) && isStringList(data.sourceIds, 20)
+        && data.createdAt is timestamp && data.updatedAt is timestamp;
+    }
+
+    function isValidEquipment(data, userId, docId) {
+      return data.keys().hasAll(['id', 'ownerId', 'versionId', 'name', 'category', 'description', 'sourceIds', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ownerId', 'versionId', 'name', 'category', 'description', 'sourceIds', 'createdAt', 'updatedAt'])
+        && data.id == docId && data.ownerId == userId
+        && isStr(data.versionId, 128) && isNonEmptyStr(data.name, 160)
+        && isStr(data.category, 60) && isStr(data.description, 1500) && isStringList(data.sourceIds, 20)
+        && data.createdAt is timestamp && data.updatedAt is timestamp;
+    }
+
+    function isValidLocation(data, userId, docId) {
+      return data.keys().hasAll(['id', 'ownerId', 'universeId', 'nameZh', 'nameEn', 'description', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ownerId', 'universeId', 'nameZh', 'nameEn', 'description', 'createdAt', 'updatedAt'])
+        && data.id == docId && data.ownerId == userId
+        && isStr(data.universeId, 128) && isStr(data.nameZh, 160) && isStr(data.nameEn, 160)
+        && isStr(data.description, 1500)
+        && data.createdAt is timestamp && data.updatedAt is timestamp;
+    }
+
+    function isValidCreator(data, userId, docId) {
+      return data.keys().hasAll(['id', 'ownerId', 'name', 'role', 'notes', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ownerId', 'name', 'role', 'notes', 'createdAt', 'updatedAt'])
+        && data.id == docId && data.ownerId == userId
+        && isNonEmptyStr(data.name, 160) && isStr(data.role, 100) && isStr(data.notes, 1000)
+        && data.createdAt is timestamp && data.updatedAt is timestamp;
+    }
+
+    function isValidPerformer(data, userId, docId) {
+      return data.keys().hasAll(['id', 'ownerId', 'name', 'medium', 'notes', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ownerId', 'name', 'medium', 'notes', 'createdAt', 'updatedAt'])
+        && data.id == docId && data.ownerId == userId
+        && isNonEmptyStr(data.name, 160) && isStr(data.medium, 60) && isStr(data.notes, 1000)
+        && data.createdAt is timestamp && data.updatedAt is timestamp;
+    }
+
+    function isValidSource(data, userId, docId) {
+      return data.keys().hasAll(['id', 'ownerId', 'title', 'url', 'sourceType', 'credibility', 'notes', 'accessedAt', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ownerId', 'title', 'url', 'sourceType', 'credibility', 'notes', 'accessedAt', 'createdAt', 'updatedAt'])
+        && data.id == docId && data.ownerId == userId
+        && isNonEmptyStr(data.title, 240) && isStr(data.url, 1000)
+        && data.sourceType in ['official', 'primary_work', 'creator_interview', 'wiki_community', 'secondary_analysis']
+        && data.credibility in ['verified', 'primary', 'community', 'unverified']
+        && isStr(data.notes, 1000) && isStr(data.accessedAt, 60)
+        && data.createdAt is timestamp && data.updatedAt is timestamp;
+    }
+
+    function isValidMediaAsset(data, userId, docId) {
+      return data.keys().hasAll(['id', 'ownerId', 'versionId', 'workId', 'category', 'url', 'title', 'caption', 'sourceAttribution', 'copyrightNotice', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ownerId', 'versionId', 'workId', 'category', 'url', 'title', 'caption', 'sourceAttribution', 'copyrightNotice', 'createdAt', 'updatedAt'])
+        && data.id == docId && data.ownerId == userId
+        && isStr(data.versionId, 128) && isStr(data.workId, 128)
+        && data.category in ['portrait', 'still', 'costume', 'era', 'user_upload']
+        && isNonEmptyStr(data.url, 1000) && isStr(data.title, 200) && isStr(data.caption, 500)
+        && isStr(data.sourceAttribution, 300) && isStr(data.copyrightNotice, 300)
+        && data.createdAt is timestamp && data.updatedAt is timestamp;
+    }
+
+    function isValidCollection(data, userId, docId) {
+      return data.keys().hasAll(['id', 'ownerId', 'name', 'description', 'versionIds', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ownerId', 'name', 'description', 'versionIds', 'createdAt', 'updatedAt'])
+        && data.id == docId && data.ownerId == userId
+        && isNonEmptyStr(data.name, 120) && isStr(data.description, 1000)
+        && isStringList(data.versionIds, 200)
+        && data.createdAt is timestamp && data.updatedAt is timestamp;
+    }
+
+    function isValidUserNote(data, userId, docId) {
+      return data.keys().hasAll(['id', 'ownerId', 'versionId', 'isFavorite', 'isSaved', 'rating', 'personalTags', 'notes', 'cardMotto', 'privateImageUrls', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ownerId', 'versionId', 'isFavorite', 'isSaved', 'rating', 'personalTags', 'notes', 'cardMotto', 'privateImageUrls', 'createdAt', 'updatedAt'])
+        && data.id == docId && data.ownerId == userId
+        && isValidId(data.versionId)
+        && data.isFavorite is bool && data.isSaved is bool
+        && data.rating is number && data.rating >= 0 && data.rating <= 5
+        && isStringList(data.personalTags, 20)
+        && isStr(data.notes, 8000)
+        && isStr(data.cardMotto, 240)
+        && isStringList(data.privateImageUrls, 20)
+        && data.createdAt is timestamp && data.updatedAt is timestamp;
+    }
+
+    // Owner Root Vault Document (Strict PII / Private Vault Isolation)
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+      allow create: if isOwner(userId)
+        && isValidId(userId)
+        && isValidUserVault(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isOwner(userId)
+        && isValidId(userId)
+        && isValidUserVault(incoming(), userId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'recentlyViewedVersionIds', 'seededSample', 'updatedAt']);
+      allow delete: if false;
+
+      // 1. characters
+      match /characters/{docId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(docId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isOwner(userId) && isValidId(userId) && isValidId(docId)
+          && isValidCharacter(incoming(), userId, docId)
+          && incoming().createdAt == request.time && incoming().updatedAt == request.time
+          && hasValidVault(userId);
+        allow update: if isOwner(userId) && isValidId(userId) && isValidId(docId)
+          && isValidCharacter(incoming(), userId, docId)
+          && incoming().id == existing().id && incoming().ownerId == existing().ownerId && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['canonicalNameZh', 'canonicalNameEn', 'originalName', 'primaryFranchiseId', 'mantleOrTitle', 'summary', 'isSample', 'updatedAt'])
+          && hasValidVault(userId);
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(docId) && hasValidVault(userId);
+      }
+
+      // 2. characterVersions
+      match /characterVersions/{docId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(docId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isOwner(userId) && isValidId(userId) && isValidId(docId)
+          && isValidCharacterVersion(incoming(), userId, docId)
+          && incoming().createdAt == request.time && incoming().updatedAt == request.time
+          && hasValidVault(userId);
+        allow update: if isOwner(userId) && isValidId(userId) && isValidId(docId)
+          && isValidCharacterVersion(incoming(), userId, docId)
+          && incoming().id == existing().id && incoming().ownerId == existing().ownerId && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'characterId', 'accessionCode', 'versionLabel', 'displayNameZh', 'displayNameEn',
+            'originalName', 'franchiseId', 'universeId', 'continuityId', 'firstAppearanceWorkId',
+            'primaryMedium', 'portraitUrl', 'portraitCaption', 'speciesIds', 'organizationIds',
+            'creatorIds', 'performerIds', 'sourceIds', 'sections', 'manuallyEditedSections',
+            'verificationStatus', 'isSample', 'updatedAt'
+          ])
+          && hasValidVault(userId);
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(docId) && hasValidVault(userId);
+      }
+
+      // 3. aliases
+      match /aliases/{docId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(docId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isOwner(userId) && isValidId(userId) && isValidId(docId)
+          && isValidAlias(incoming(), userId, docId)
+          && incoming().createdAt == request.time && incoming().updatedAt == request.time && hasValidVault(userId);
+        allow update: if isOwner(userId) && isValidId(userId) && isValidId(docId)
+          && isValidAlias(incoming(), userId, docId)
+          && incoming().id == existing().id && incoming().ownerId == existing().ownerId && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['characterId', 'versionId', 'name', 'kind', 'updatedAt'])
+          && hasValidVault(userId);
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(docId) && hasValidVault(userId);
+      }
+
+      // 4. franchises
+      match /franchises/{docId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(docId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isOwner(userId) && isValidId(userId) && isValidId(docId)
+          && isValidFranchise(incoming(), userId, docId)
+          && incoming().createdAt == request.time && incoming().updatedAt == request.time && hasValidVault(userId);
+        allow update: if isOwner(userId) && isValidId(userId) && isValidId(docId)
+          && isValidFranchise(incoming(), userId, docId)
+          && incoming().id == existing().id && incoming().ownerId == existing().ownerId && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['nameZh', 'nameEn', 'description', 'isSample', 'updatedAt'])
+          && hasValidVault(userId);
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(docId) && hasValidVault(userId);
+      }
+
+      // 5. universes
+      match /universes/{docId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(docId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isOwner(userId) && isValidId(userId) && isValidId(docId)
+          && isValidUniverse(incoming(), userId, docId)
+          && incoming().createdAt == request.time && incoming().updatedAt == request.time && hasValidVault(userId);
+        allow update: if isOwner(userId) && isValidId(userId) && isValidId(docId)
+          && isValidUniverse(incoming(), userId, docId)
+          && incoming().id == existing().id && incoming().ownerId == existing().ownerId && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['franchiseId', 'nameZh', 'nameEn', 'designation', 'description', 'isSample', 'updatedAt'])
+          && hasValidVault(userId);
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(docId) && hasValidVault(userId);
+      }
+
+      // 6. continuities
+      match /continuities/{docId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(docId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isOwner(userId) && isValidId(userId) && isValidId(docId)
+          && isValidContinuity(incoming(), userId, docId)
+          && incoming().createdAt == request.time && incoming().updatedAt == request.time && hasValidVault(userId);
+        allow update: if isOwner(userId) && isValidId(userId) && isValidId(docId)
+          && isValidContinuity(incoming(), userId, docId)
+          && incoming().id == existing().id && incoming().ownerId == existing().ownerId && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['franchiseId', 'universeId', 'name', 'medium', 'description', 'isSample', 'updatedAt'])
+          && hasValidVault(userId);
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(docId) && hasValidVault(userId);
+      }
+
+      // 7. works
+      match /works/{docId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(docId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isOwner(userId) && isValidId(userId) && isValidId(docId)
+          && isValidWork(incoming(), userId, docId)
+          && incoming().createdAt == request.time && incoming().updatedAt == request.time && hasValidVault(userId);
+        allow update: if isOwner(userId) && isValidId(userId) && isValidId(docId)
+          && isValidWork(incoming(), userId, docId)
+          && incoming().id == existing().id && incoming().ownerId == existing().ownerId && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['franchiseId', 'universeId', 'continuityId', 'titleZh', 'titleEn', 'workType', 'releaseYear', 'synopsis', 'creatorIds', 'isSample', 'updatedAt'])
+          && hasValidVault(userId);
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(docId) && hasValidVault(userId);
+      }
+
+      // 8. workUnits
+      match /workUnits/{docId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(docId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isOwner(userId) && isValidId(userId) && isValidId(docId)
+          && isValidWorkUnit(incoming(), userId, docId)
+          && incoming().createdAt == request.time && incoming().updatedAt == request.time && hasValidVault(userId);
+        allow update: if isOwner(userId) && isValidId(userId) && isValidId(docId)
+          && isValidWorkUnit(incoming(), userId, docId)
+          && incoming().id == existing().id && incoming().ownerId == existing().ownerId && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['workId', 'unitType', 'unitNumber', 'title', 'releaseDate', 'summary', 'updatedAt'])
+          && hasValidVault(userId);
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(docId) && hasValidVault(userId);
+      }
+
+      // 9. appearances
+      match /appearances/{docId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(docId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isOwner(userId) && isValidId(userId) && isValidId(docId)
+          && isValidAppearance(incoming(), userId, docId)
+          && incoming().createdAt == request.time && incoming().updatedAt == request.time && hasValidVault(userId);
+        allow update: if isOwner(userId) && isValidId(userId) && isValidId(docId)
+          && isValidAppearance(incoming(), userId, docId)
+          && incoming().id == existing().id && incoming().ownerId == existing().ownerId && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['versionId', 'workId', 'workUnitId', 'performerId', 'role', 'notes', 'sourceIds', 'updatedAt'])
+          && hasValidVault(userId);
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(docId) && hasValidVault(userId);
+      }
+
+      // 10. relationships
+      match /relationships/{docId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(docId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isOwner(userId) && isValidId(userId) && isValidId(docId)
+          && isValidRelationship(incoming(), userId, docId)
+          && incoming().createdAt == request.time && incoming().updatedAt == request.time && hasValidVault(userId);
+        allow update: if isOwner(userId) && isValidId(userId) && isValidId(docId)
+          && isValidRelationship(incoming(), userId, docId)
+          && incoming().id == existing().id && incoming().ownerId == existing().ownerId && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['sourceVersionId', 'targetVersionId', 'targetDisplayName', 'relationType', 'description', 'sourceIds', 'updatedAt'])
+          && hasValidVault(userId);
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(docId) && hasValidVault(userId);
+      }
+
+      // 11. timelineEvents
+      match /timelineEvents/{docId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(docId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isOwner(userId) && isValidId(userId) && isValidId(docId)
+          && isValidTimelineEvent(incoming(), userId, docId)
+          && incoming().createdAt == request.time && incoming().updatedAt == request.time && hasValidVault(userId);
+        allow update: if isOwner(userId) && isValidId(userId) && isValidId(docId)
+          && isValidTimelineEvent(incoming(), userId, docId)
+          && incoming().id == existing().id && incoming().ownerId == existing().ownerId && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['versionId', 'workId', 'locationId', 'orderIndex', 'eraOrDate', 'title', 'description', 'sourceIds', 'updatedAt'])
+          && hasValidVault(userId);
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(docId) && hasValidVault(userId);
+      }
+
+      // 12. organizations
+      match /organizations/{docId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(docId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isOwner(userId) && isValidId(userId) && isValidId(docId)
+          && isValidOrganization(incoming(), userId, docId)
+          && incoming().createdAt == request.time && incoming().updatedAt == request.time && hasValidVault(userId);
+        allow update: if isOwner(userId) && isValidId(userId) && isValidId(docId)
+          && isValidOrganization(incoming(), userId, docId)
+          && incoming().id == existing().id && incoming().ownerId == existing().ownerId && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['universeId', 'nameZh', 'nameEn', 'description', 'updatedAt'])
+          && hasValidVault(userId);
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(docId) && hasValidVault(userId);
+      }
+
+      // 13. species
+      match /species/{docId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(docId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isOwner(userId) && isValidId(userId) && isValidId(docId)
+          && isValidSpecies(incoming(), userId, docId)
+          && incoming().createdAt == request.time && incoming().updatedAt == request.time && hasValidVault(userId);
+        allow update: if isOwner(userId) && isValidId(userId) && isValidId(docId)
+          && isValidSpecies(incoming(), userId, docId)
+          && incoming().id == existing().id && incoming().ownerId == existing().ownerId && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['universeId', 'nameZh', 'nameEn', 'description', 'updatedAt'])
+          && hasValidVault(userId);
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(docId) && hasValidVault(userId);
+      }
+
+      // 14. abilities
+      match /abilities/{docId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(docId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isOwner(userId) && isValidId(userId) && isValidId(docId)
+          && isValidAbility(incoming(), userId, docId)
+          && incoming().createdAt == request.time && incoming().updatedAt == request.time && hasValidVault(userId);
+        allow update: if isOwner(userId) && isValidId(userId) && isValidId(docId)
+          && isValidAbility(incoming(), userId, docId)
+          && incoming().id == existing().id && incoming().ownerId == existing().ownerId && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['versionId', 'name', 'category', 'description', 'sourceIds', 'updatedAt'])
+          && hasValidVault(userId);
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(docId) && hasValidVault(userId);
+      }
+
+      // 15. equipment
+      match /equipment/{docId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(docId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isOwner(userId) && isValidId(userId) && isValidId(docId)
+          && isValidEquipment(incoming(), userId, docId)
+          && incoming().createdAt == request.time && incoming().updatedAt == request.time && hasValidVault(userId);
+        allow update: if isOwner(userId) && isValidId(userId) && isValidId(docId)
+          && isValidEquipment(incoming(), userId, docId)
+          && incoming().id == existing().id && incoming().ownerId == existing().ownerId && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['versionId', 'name', 'category', 'description', 'sourceIds', 'updatedAt'])
+          && hasValidVault(userId);
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(docId) && hasValidVault(userId);
+      }
+
+      // 16. locations
+      match /locations/{docId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(docId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isOwner(userId) && isValidId(userId) && isValidId(docId)
+          && isValidLocation(incoming(), userId, docId)
+          && incoming().createdAt == request.time && incoming().updatedAt == request.time && hasValidVault(userId);
+        allow update: if isOwner(userId) && isValidId(userId) && isValidId(docId)
+          && isValidLocation(incoming(), userId, docId)
+          && incoming().id == existing().id && incoming().ownerId == existing().ownerId && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['universeId', 'nameZh', 'nameEn', 'description', 'updatedAt'])
+          && hasValidVault(userId);
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(docId) && hasValidVault(userId);
+      }
+
+      // 17. creators
+      match /creators/{docId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(docId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isOwner(userId) && isValidId(userId) && isValidId(docId)
+          && isValidCreator(incoming(), userId, docId)
+          && incoming().createdAt == request.time && incoming().updatedAt == request.time && hasValidVault(userId);
+        allow update: if isOwner(userId) && isValidId(userId) && isValidId(docId)
+          && isValidCreator(incoming(), userId, docId)
+          && incoming().id == existing().id && incoming().ownerId == existing().ownerId && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'role', 'notes', 'updatedAt'])
+          && hasValidVault(userId);
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(docId) && hasValidVault(userId);
+      }
+
+      // 18. performers
+      match /performers/{docId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(docId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isOwner(userId) && isValidId(userId) && isValidId(docId)
+          && isValidPerformer(incoming(), userId, docId)
+          && incoming().createdAt == request.time && incoming().updatedAt == request.time && hasValidVault(userId);
+        allow update: if isOwner(userId) && isValidId(userId) && isValidId(docId)
+          && isValidPerformer(incoming(), userId, docId)
+          && incoming().id == existing().id && incoming().ownerId == existing().ownerId && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'medium', 'notes', 'updatedAt'])
+          && hasValidVault(userId);
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(docId) && hasValidVault(userId);
+      }
+
+      // 19. sources
+      match /sources/{docId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(docId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isOwner(userId) && isValidId(userId) && isValidId(docId)
+          && isValidSource(incoming(), userId, docId)
+          && incoming().createdAt == request.time && incoming().updatedAt == request.time && hasValidVault(userId);
+        allow update: if isOwner(userId) && isValidId(userId) && isValidId(docId)
+          && isValidSource(incoming(), userId, docId)
+          && incoming().id == existing().id && incoming().ownerId == existing().ownerId && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'url', 'sourceType', 'credibility', 'notes', 'accessedAt', 'updatedAt'])
+          && hasValidVault(userId);
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(docId) && hasValidVault(userId);
+      }
+
+      // 20. mediaAssets
+      match /mediaAssets/{docId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(docId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isOwner(userId) && isValidId(userId) && isValidId(docId)
+          && isValidMediaAsset(incoming(), userId, docId)
+          && incoming().createdAt == request.time && incoming().updatedAt == request.time && hasValidVault(userId);
+        allow update: if isOwner(userId) && isValidId(userId) && isValidId(docId)
+          && isValidMediaAsset(incoming(), userId, docId)
+          && incoming().id == existing().id && incoming().ownerId == existing().ownerId && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['versionId', 'workId', 'category', 'url', 'title', 'caption', 'sourceAttribution', 'copyrightNotice', 'updatedAt'])
+          && hasValidVault(userId);
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(docId) && hasValidVault(userId);
+      }
+
+      // 21. collections (Private User Collections)
+      match /collections/{docId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(docId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isOwner(userId) && isValidId(userId) && isValidId(docId)
+          && isValidCollection(incoming(), userId, docId)
+          && incoming().createdAt == request.time && incoming().updatedAt == request.time && hasValidVault(userId);
+        allow update: if isOwner(userId) && isValidId(userId) && isValidId(docId)
+          && isValidCollection(incoming(), userId, docId)
+          && incoming().id == existing().id && incoming().ownerId == existing().ownerId && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'description', 'versionIds', 'updatedAt'])
+          && hasValidVault(userId);
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(docId) && hasValidVault(userId);
+      }
+
+      // 22. userNotes (Private Collector Notes, Favorites, Ratings — Strictly Separate from Encyclopedia)
+      match /userNotes/{docId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(docId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isOwner(userId) && isValidId(userId) && isValidId(docId)
+          && isValidUserNote(incoming(), userId, docId)
+          && incoming().createdAt == request.time && incoming().updatedAt == request.time && hasValidVault(userId);
+        allow update: if isOwner(userId) && isValidId(userId) && isValidId(docId)
+          && isValidUserNote(incoming(), userId, docId)
+          && incoming().id == existing().id && incoming().ownerId == existing().ownerId && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['versionId', 'isFavorite', 'isSaved', 'rating', 'personalTags', 'notes', 'cardMotto', 'privateImageUrls', 'updatedAt'])
+          && hasValidVault(userId);
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(docId) && hasValidVault(userId);
+      }
+    }
+  }
+}
