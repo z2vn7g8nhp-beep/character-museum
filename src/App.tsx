@@ -26,6 +26,7 @@ import {createSampleArchiveDataset} from './data/sampleArchive';
 import {
   clampString,
   clampStringArray,
+  isSafeHttpOrAssetUrl,
   makeArchiveId,
   mergeResearchSections,
 } from './utils/archiveEngine';
@@ -318,7 +319,7 @@ function ArchiveShell() {
       continuityId: form.continuityId,
       firstAppearanceWorkId: form.firstAppearanceWorkId,
       primaryMedium: clampString(form.primaryMedium, 60),
-      portraitUrl: clampString(form.portraitUrl, 1000),
+      portraitUrl: clampString(form.portraitUrl, 350000),
       portraitCaption: clampString(form.portraitCaption, 300),
       speciesIds: existingVer?.speciesIds || [],
       organizationIds: existingVer?.organizationIds || [],
@@ -390,6 +391,38 @@ function ArchiveShell() {
     await persistEntity('characterVersions', updated, true);
   };
 
+  const handleSaveTranslatedSections = async (
+    version: CharacterVersion,
+    updates: Partial<Record<SectionKey, {content: string; verificationNote: string}>>,
+  ) => {
+    const now = new Date().toISOString();
+    const nextSections = {...version.sections};
+    let changed = false;
+
+    for (const [rawKey, payload] of Object.entries(updates)) {
+      if (!payload || !payload.content.trim()) continue;
+      const key = rawKey as SectionKey;
+      const existing = nextSections[key];
+      if (!existing) continue;
+      nextSections[key] = {
+        ...existing,
+        content: clampString(payload.content, 12000),
+        status: existing.status === 'missing' ? 'partial' : existing.status,
+        verificationNote: clampString(payload.verificationNote || existing.verificationNote, 400),
+      };
+      changed = true;
+    }
+
+    if (!changed) return;
+
+    const updated: CharacterVersion = {
+      ...version,
+      sections: nextSections,
+      updatedAt: now,
+    };
+    await persistEntity('characterVersions', updated, true);
+  };
+
   const handleDeleteVersion = async (version: CharacterVersion) => {
     await removeEntity('characterVersions', version.id);
     const siblingsLeft = dataset.characterVersions.filter(
@@ -447,10 +480,21 @@ function ArchiveShell() {
       id: makeArchiveId('med'),
       ownerId: activeOwnerId,
       ...payload,
+      url: clampString(payload.url, 350000),
       createdAt: now,
       updatedAt: now,
     };
     await persistEntity('mediaAssets', asset, false);
+  };
+
+  const handleSetVersionPortrait = async (version: CharacterVersion, url: string, caption: string) => {
+    const updated: CharacterVersion = {
+      ...version,
+      portraitUrl: clampString(url, 350000),
+      portraitCaption: clampString(caption || version.portraitCaption, 300),
+      updatedAt: new Date().toISOString(),
+    };
+    await persistEntity('characterVersions', updated, true);
   };
 
   const handleAddQuickRecord = async (
@@ -634,10 +678,16 @@ function ArchiveShell() {
         selectedSections,
       );
 
+      const safePortraitUrl =
+        draft.portraitUrl && isSafeHttpOrAssetUrl(draft.portraitUrl)
+          ? clampString(draft.portraitUrl, 350000)
+          : '';
       const updatedVer: CharacterVersion = {
         ...existingVer,
         franchiseId: existingVer.franchiseId || franchiseId,
         universeId: existingVer.universeId || universeId,
+        portraitUrl: existingVer.portraitUrl || safePortraitUrl,
+        portraitCaption: existingVer.portraitCaption || clampString(draft.portraitCaption, 300),
         sourceIds: Array.from(new Set([...existingVer.sourceIds, ...createdSourceIds])).slice(0, 60),
         sections: merged,
         verificationStatus: createdSourceIds.length > 0 ? 'verified' : 'partial',
@@ -690,8 +740,11 @@ function ArchiveShell() {
         continuityId: '',
         firstAppearanceWorkId: '',
         primaryMedium: clampString(draft.primaryMedium || 'Film', 60),
-        portraitUrl: '',
-        portraitCaption: '',
+        portraitUrl:
+          draft.portraitUrl && isSafeHttpOrAssetUrl(draft.portraitUrl)
+            ? clampString(draft.portraitUrl, 350000)
+            : '',
+        portraitCaption: clampString(draft.portraitCaption, 300),
         speciesIds: [],
         organizationIds: [],
         creatorIds: [],
@@ -939,10 +992,12 @@ function ArchiveShell() {
               }}
               onDeleteVersion={handleDeleteVersion}
               onSaveSection={handleSaveSection}
+              onSaveTranslatedSections={handleSaveTranslatedSections}
               onSaveUserNote={handleSaveUserNote}
               onToggleCollectionMembership={handleToggleCollectionMembership}
               onAddMediaAsset={handleAddMediaAsset}
               onDeleteMediaAsset={(id) => removeEntity('mediaAssets', id)}
+              onSetPortrait={handleSetVersionPortrait}
               onAddQuickRecord={handleAddQuickRecord}
               onOpenLightbox={setLightboxItem}
             />
@@ -1007,6 +1062,7 @@ function ArchiveShell() {
               dataset={dataset}
               presetVersionId={route.presetVersionId}
               presetQuery={route.presetQuery}
+              presetMode={route.presetMode}
               onNavigate={handleNavigate}
               onCommitResearch={handleCommitResearch}
             />
@@ -1030,10 +1086,10 @@ function ArchiveShell() {
             </button>
             <button
               type="button"
-              onClick={() => handleNavigate({page: 'research'})}
+              onClick={() => handleNavigate({page: 'research', presetMode: 'fandom'})}
               className="hover:text-[#c8a96e] transition-colors cursor-pointer"
             >
-              AI 联网研究
+              Fandom 抓取与 AI 研究
             </button>
           </div>
         </div>

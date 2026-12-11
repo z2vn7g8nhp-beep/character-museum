@@ -1,5 +1,7 @@
 import React, {useEffect} from 'react';
 import {X} from 'lucide-react';
+import {isSafeHttpOrAssetUrl} from '../utils/archiveEngine';
+import {buildImageProxyUrl, isAllowedProxyImageUrl} from '../utils/imageProxy';
 
 export interface LightboxImageItem {
   url: string;
@@ -26,6 +28,15 @@ export const LightboxModal: React.FC<LightboxModalProps> = ({item, onClose}) => 
   }, [item, onClose]);
 
   if (!item) return null;
+
+  const rawTrimmed = item.url.trim();
+  const resolvedUrl = rawTrimmed
+    ? isAllowedProxyImageUrl(rawTrimmed)
+      ? buildImageProxyUrl(rawTrimmed, 1000)
+      : isSafeHttpOrAssetUrl(rawTrimmed)
+        ? rawTrimmed
+        : ''
+    : '';
 
   return (
     <div
@@ -56,12 +67,14 @@ export const LightboxModal: React.FC<LightboxModalProps> = ({item, onClose}) => 
         className="flex-1 flex items-center justify-center my-4 overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
-        <img
-          src={item.url}
-          alt={item.title}
-          referrerPolicy="no-referrer"
-          className="max-h-[74vh] max-w-full object-contain border border-[#f4f1ea]/10"
-        />
+        {resolvedUrl && (
+          <img
+            src={resolvedUrl}
+            alt={item.title}
+            referrerPolicy="no-referrer"
+            className="max-h-[74vh] max-w-full object-contain border border-[#f4f1ea]/10"
+          />
+        )}
       </div>
 
       <div

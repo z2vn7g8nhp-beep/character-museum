@@ -24,9 +24,14 @@ export function makeArchiveId(prefix: string): string {
   return `${safePrefix}_${stamp}_${rand}`;
 }
 
+const SAFE_RASTER_DATA_URL_REGEX = /^data:image\/(jpeg|jpg|png|webp|gif);base64,[A-Za-z0-9+/=]+$/;
+
 export function isSafeHttpOrAssetUrl(raw: string): boolean {
   const trimmed = raw.trim();
   if (!trimmed) return true;
+  if (trimmed.startsWith('data:')) {
+    return trimmed.length <= 350000 && SAFE_RASTER_DATA_URL_REGEX.test(trimmed);
+  }
   if (trimmed.startsWith('/src/assets/') || trimmed.startsWith('/')) {
     return !trimmed.startsWith('//');
   }

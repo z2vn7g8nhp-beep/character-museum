@@ -1,7 +1,8 @@
 import React, {useState} from 'react';
-import {X} from 'lucide-react';
+import {Upload, X} from 'lucide-react';
 import type {ArchiveDataset, CharacterVersion} from '../types/archive';
 import {isSafeHttpOrAssetUrl} from '../utils/archiveEngine';
+import {compressImageFileToDataUrl} from '../utils/imageUpload';
 
 export interface CharacterFormSubmission {
   mode: 'create_character' | 'create_version' | 'edit_version';
@@ -447,15 +448,41 @@ export const CharacterEditorModal: React.FC<CharacterEditorModalProps> = ({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label htmlFor="char-portrait-url" className="block text-xs text-[#d6cfc2] mb-1.5">
-                肖像图片 URL（可选，留空展示馆藏铭牌）
-              </label>
+              <div className="flex items-center justify-between gap-2 mb-1.5">
+                <label htmlFor="char-portrait-url" className="block text-xs text-[#d6cfc2]">
+                  肖像图片 URL 或本地上传（可选）
+                </label>
+                <label className="inline-flex items-center gap-1 text-[11px] text-[#c8a96e] hover:text-[#dec38e] cursor-pointer">
+                  <Upload className="w-3 h-3" />
+                  上传本地图
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp,image/gif"
+                    onChange={async (e) => {
+                      const file = e.target.files?.[0];
+                      e.target.value = '';
+                      if (!file) return;
+                      setError(null);
+                      try {
+                        const res = await compressImageFileToDataUrl(file, 900);
+                        setPortraitUrl(res.dataUrl);
+                        if (!portraitCaption.trim()) {
+                          setPortraitCaption(`本地上传肖像（${res.width}×${res.height}）`);
+                        }
+                      } catch (err) {
+                        setError(err instanceof Error ? err.message : '肖像图片处理失败。');
+                      }
+                    }}
+                    className="sr-only"
+                  />
+                </label>
+              </div>
               <input
                 id="char-portrait-url"
                 type="text"
-                value={portraitUrl}
+                value={portraitUrl.startsWith('data:image/') ? '[已载入本地上传肖像]' : portraitUrl}
                 onChange={(e) => setPortraitUrl(e.target.value)}
-                placeholder="https://..."
+                placeholder="https://... 或点击右侧上传本地图片"
                 className="w-full bg-[#0e0e10] border border-[#f4f1ea]/15 focus:border-[#c8a96e] focus:outline-none px-3 py-2.5 text-sm text-[#f4f1ea]"
               />
             </div>

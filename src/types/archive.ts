@@ -334,7 +334,7 @@ export type ActiveRoute =
   | {page: 'profile'; versionId: string}
   | {page: 'worlds'; selectedWorkId?: string; selectedUniverseId?: string}
   | {page: 'collection'}
-  | {page: 'research'; presetVersionId?: string; presetQuery?: string};
+  | {page: 'research'; presetVersionId?: string; presetQuery?: string; presetMode?: 'fandom' | 'ai'};
 
 export interface ResearchCandidate {
   canonicalNameZh: string;
@@ -364,6 +364,9 @@ export interface ResearchDraftPayload {
   originalName: string;
   mantleOrTitle: string;
   versionLabel: string;
+  portraitUrl?: string;
+  portraitCaption?: string;
+  infoboxFields?: Array<{label: string; value: string}>;
   franchise: {nameZh: string; nameEn: string; description: string};
   universe: {nameZh: string; nameEn: string; designation: string; description: string};
   continuity: {name: string; medium: string; description: string};

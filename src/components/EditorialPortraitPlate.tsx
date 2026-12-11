@@ -1,6 +1,7 @@
-import React, {useState} from 'react';
+import React, {useEffect, useState} from 'react';
 import {Maximize2} from 'lucide-react';
 import {isSafeHttpOrAssetUrl} from '../utils/archiveEngine';
+import {buildImageProxyUrl, isAllowedProxyImageUrl} from '../utils/imageProxy';
 
 interface EditorialPortraitPlateProps {
   src?: string;
@@ -24,8 +25,21 @@ export const EditorialPortraitPlate: React.FC<EditorialPortraitPlateProps> = ({
   className = '',
 }) => {
   const [failed, setFailed] = useState(false);
-  const safeSrc = src && isSafeHttpOrAssetUrl(src) ? src : '';
-  const showImage = Boolean(safeSrc) && !failed;
+
+  const rawTrimmed = typeof src === 'string' ? src.trim() : '';
+  const resolvedSrc = rawTrimmed
+    ? isAllowedProxyImageUrl(rawTrimmed)
+      ? buildImageProxyUrl(rawTrimmed, 720)
+      : isSafeHttpOrAssetUrl(rawTrimmed)
+        ? rawTrimmed
+        : ''
+    : '';
+
+  useEffect(() => {
+    setFailed(false);
+  }, [resolvedSrc]);
+
+  const showImage = Boolean(resolvedSrc) && !failed;
 
   const monogram =
     title
@@ -43,13 +57,13 @@ export const EditorialPortraitPlate: React.FC<EditorialPortraitPlateProps> = ({
       {showImage ? (
         <>
           <img
-            src={safeSrc}
+            src={resolvedSrc}
             alt={alt}
             referrerPolicy="no-referrer"
             onError={() => setFailed(true)}
-            className="w-full h-full object-cover object-top scale-[1.09] transition-transform duration-500 ease-out group-hover:scale-[1.12]"
+            className="w-full h-full object-cover object-top transition-transform duration-500 ease-out group-hover:scale-[1.03]"
           />
-          <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#0e0e10]/70 via-transparent to-transparent" />
+          <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#0e0e10]/65 via-transparent to-transparent" />
         </>
       ) : (
         <div className="w-full h-full flex flex-col justify-between p-5 bg-[radial-gradient(circle_at_28%_22%,rgba(200,169,110,0.14),transparent_58%),linear-gradient(180deg,#1a1a20_0%,#111114_100%)]">

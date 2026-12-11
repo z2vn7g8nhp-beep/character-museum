@@ -89,6 +89,8 @@ test('AI research merge strictly protects manually edited sections unless explic
 test('security validators block unsafe URLs, invalid IDs, and malformed backups', () => {
   assert.equal(isSafeHttpOrAssetUrl('https://www.marvel.com/characters'), true);
   assert.equal(isSafeHttpOrAssetUrl('/src/assets/images/test.jpg'), true);
+  assert.equal(isSafeHttpOrAssetUrl('data:image/webp;base64,UklGRh4AAABXRUJQVlA4TBEAAAAvAAAAAAfQ//73v/+BiOh/AAA='), true);
+  assert.equal(isSafeHttpOrAssetUrl('data:image/svg+xml;base64,PHN2Zy8+'), false);
   assert.equal(isSafeHttpOrAssetUrl('javascript:alert(1)'), false);
   assert.equal(isSafeHttpOrAssetUrl('data:text/html,<script>alert(1)</script>'), false);
 

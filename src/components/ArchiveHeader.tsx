@@ -16,7 +16,7 @@ const NAV_ITEMS: Array<{key: ActiveRoute['page']; label: string}> = [
   {key: 'characters', label: '人物百科'},
   {key: 'worlds', label: '世界与作品'},
   {key: 'collection', label: '我的收藏'},
-  {key: 'research', label: 'AI 研究'},
+  {key: 'research', label: 'Fandom / 研究'},
 ];
 
 export const ArchiveHeader: React.FC<ArchiveHeaderProps> = ({

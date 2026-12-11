@@ -90,11 +90,13 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                       </p>
                       <button
                         type="button"
-                        onClick={() => onNavigate({page: 'research', presetQuery: searchQuery.trim()})}
+                        onClick={() =>
+                          onNavigate({page: 'research', presetQuery: searchQuery.trim(), presetMode: 'fandom'})
+                        }
                         className="inline-flex items-center gap-1.5 text-xs font-medium text-[#c8a96e] hover:text-[#dec38e] whitespace-nowrap cursor-pointer"
                       >
                         <Sparkles className="w-3.5 h-3.5" />
-                        使用 AI 联网研究该人物
+                        从 Fandom 抓取或 AI 考据该人物
                       </button>
                     </div>
                   ) : (
@@ -124,11 +126,11 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
             <div className="flex flex-wrap items-center gap-4 pt-2">
               <button
                 type="button"
-                onClick={() => onNavigate({page: 'research'})}
+                onClick={() => onNavigate({page: 'research', presetMode: 'fandom'})}
                 className="inline-flex items-center gap-2 px-5 py-2.5 bg-[#c8a96e] text-[#0e0e10] text-sm font-semibold hover:bg-[#dec38e] transition-colors whitespace-nowrap cursor-pointer"
               >
                 <Sparkles className="w-4 h-4" />
-                AI 人物研究入口
+                Fandom 百科抓取 / AI 研究
               </button>
               <button
                 type="button"

@@ -110,7 +110,7 @@ service cloud.firestore {
         && isStr(data.continuityId, 128)
         && isStr(data.firstAppearanceWorkId, 128)
         && isStr(data.primaryMedium, 60)
-        && isStr(data.portraitUrl, 1000)
+        && isStr(data.portraitUrl, 350000)
         && isStr(data.portraitCaption, 300)
         && isStringList(data.speciesIds, 20)
         && isStringList(data.organizationIds, 40)
@@ -292,7 +292,7 @@ service cloud.firestore {
         && data.id == docId && data.ownerId == userId
         && isStr(data.versionId, 128) && isStr(data.workId, 128)
         && data.category in ['portrait', 'still', 'costume', 'era', 'user_upload']
-        && isNonEmptyStr(data.url, 1000) && isStr(data.title, 200) && isStr(data.caption, 500)
+        && isNonEmptyStr(data.url, 350000) && isStr(data.title, 200) && isStr(data.caption, 500)
         && isStr(data.sourceAttribution, 300) && isStr(data.copyrightNotice, 300)
         && data.createdAt is timestamp && data.updatedAt is timestamp;
     }

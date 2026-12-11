@@ -2,16 +2,20 @@ import React, {useMemo, useState} from 'react';
 import {
   ArrowLeft,
   Bookmark,
+  Check,
   ChevronDown,
   ChevronUp,
   Edit3,
   ExternalLink,
   Heart,
   Image as ImageIcon,
+  Languages,
+  Loader2,
   Plus,
   Sparkles,
   Star,
   Trash2,
+  Upload,
 } from 'lucide-react';
 import {
   type ActiveRoute,
@@ -29,6 +33,12 @@ import {
   getVersionsForCharacter,
   isSafeHttpOrAssetUrl,
 } from '../utils/archiveEngine';
+import {compressImageFileToDataUrl} from '../utils/imageUpload';
+import {
+  detectNeedsChineseTranslation,
+  formatBilingualText,
+  getEnglishSectionKeys,
+} from '../utils/translationUtils';
 import {EditorialPortraitPlate} from './EditorialPortraitPlate';
 import type {LightboxImageItem} from './LightboxModal';
 
@@ -47,6 +57,10 @@ interface CharacterProfileViewProps {
     evidenceLevel: EvidenceLevel,
     verificationNote: string,
   ) => Promise<void>;
+  onSaveTranslatedSections: (
+    version: CharacterVersion,
+    updates: Partial<Record<SectionKey, {content: string; verificationNote: string}>>,
+  ) => Promise<void>;
   onSaveUserNote: (versionId: string, patch: Partial<UserNoteRecord>) => Promise<void>;
   onToggleCollectionMembership: (collectionId: string, versionId: string) => Promise<void>;
   onAddMediaAsset: (payload: {
@@ -60,6 +74,7 @@ interface CharacterProfileViewProps {
     copyrightNotice: string;
   }) => Promise<void>;
   onDeleteMediaAsset: (assetId: string) => Promise<void>;
+  onSetPortrait: (version: CharacterVersion, url: string, caption: string) => Promise<void>;
   onAddQuickRecord: (
     kind: 'ability' | 'equipment' | 'relationship' | 'timeline',
     versionId: string,
@@ -106,10 +121,12 @@ export const CharacterProfileView: React.FC<CharacterProfileViewProps> = ({
   onOpenAddSiblingVersion,
   onDeleteVersion,
   onSaveSection,
+  onSaveTranslatedSections,
   onSaveUserNote,
   onToggleCollectionMembership,
   onAddMediaAsset,
   onDeleteMediaAsset,
+  onSetPortrait,
   onAddQuickRecord,
   onOpenLightbox,
 }) => {
@@ -123,6 +140,33 @@ export const CharacterProfileView: React.FC<CharacterProfileViewProps> = ({
   const [sectionDraftNote, setSectionDraftNote] = useState('');
   const [confirmDelete, setConfirmDelete] = useState(false);
 
+  // Translation state (session preview + persistent save to archive)
+  const [translatedMap, setTranslatedMap] = useState<
+    Partial<
+      Record<
+        SectionKey,
+        {
+          translated: string;
+          originalSnapshot: string;
+          engineUsed: 'gemini' | 'machine';
+          saved: boolean;
+        }
+      >
+    >
+  >({});
+  const [translationDisplayMode, setTranslationDisplayMode] = useState<'zh' | 'bilingual' | 'original'>('zh');
+  const [translatingKeys, setTranslatingKeys] = useState<Record<string, boolean>>({});
+  const [translatingAll, setTranslatingAll] = useState(false);
+  const [translateProgress, setTranslateProgress] = useState<{
+    done: number;
+    total: number;
+    currentLabel: string;
+  } | null>(null);
+  const [translateError, setTranslateError] = useState<string | null>(null);
+  const [translateNotice, setTranslateNotice] = useState<string | null>(null);
+  const [savingTranslations, setSavingTranslations] = useState(false);
+  const [savedTranslationFeedback, setSavedTranslationFeedback] = useState<string | null>(null);
+
   // Gallery state
   const [galleryFilter, setGalleryFilter] = useState<'all' | MediaCategory>('all');
   const [showAddMedia, setShowAddMedia] = useState(false);
@@ -133,6 +177,8 @@ export const CharacterProfileView: React.FC<CharacterProfileViewProps> = ({
   const [mediaSourceAttr, setMediaSourceAttr] = useState('');
   const [mediaCopyright, setMediaCopyright] = useState('');
   const [mediaError, setMediaError] = useState<string | null>(null);
+  const [mediaUploadInfo, setMediaUploadInfo] = useState<string | null>(null);
+  const [mediaUploading, setMediaUploading] = useState(false);
 
   // Quick structured record add state
   const [quickKind, setQuickKind] = useState<'ability' | 'equipment' | 'relationship' | 'timeline' | null>(null);
@@ -151,6 +197,15 @@ export const CharacterProfileView: React.FC<CharacterProfileViewProps> = ({
   const [ratingDraft, setRatingDraft] = useState<number>(existingNote?.rating || 0);
   const [noteSavedFeedback, setNoteSavedFeedback] = useState<string | null>(null);
 
+  // Direct portrait lookup & quick upload state
+  const [portraitLookingUp, setPortraitLookingUp] = useState(false);
+  const [portraitUploading, setPortraitUploading] = useState(false);
+  const [portraitCandidates, setPortraitCandidates] = useState<
+    Array<{proxyUrl: string; sourceLabel: string; pageTitle: string; pageUrl: string; caption: string}>
+  >([]);
+  const [portraitFeedback, setPortraitFeedback] = useState<string | null>(null);
+  const [portraitError, setPortraitError] = useState<string | null>(null);
+
   // Sync local draft when switching versionId
   React.useEffect(() => {
     setNoteDraft(existingNote?.notes || '');
@@ -160,6 +215,19 @@ export const CharacterProfileView: React.FC<CharacterProfileViewProps> = ({
     setConfirmDelete(false);
     setEditingSectionKey(null);
     setNoteSavedFeedback(null);
+    setTranslatedMap({});
+    setTranslationDisplayMode('zh');
+    setTranslatingKeys({});
+    setTranslatingAll(false);
+    setTranslateProgress(null);
+    setTranslateError(null);
+    setTranslateNotice(null);
+    setSavedTranslationFeedback(null);
+    setPortraitLookingUp(false);
+    setPortraitUploading(false);
+    setPortraitCandidates([]);
+    setPortraitFeedback(null);
+    setPortraitError(null);
   }, [versionId, existingNote?.id]);
 
   if (!version) {
@@ -230,6 +298,176 @@ export const CharacterProfileView: React.FC<CharacterProfileViewProps> = ({
     setCollapsed((prev) => ({...prev, [key]: false}));
   };
 
+  const englishSectionKeys = getEnglishSectionKeys(version.sections);
+  const translatedEntries = Object.entries(translatedMap).filter(
+    (pair): pair is [SectionKey, NonNullable<(typeof translatedMap)[SectionKey]>] => Boolean(pair[1]),
+  );
+  const unsavedTranslationEntries = translatedEntries.filter(([, entry]) => !entry.saved);
+  const remainingEnglishKeys = englishSectionKeys.filter((k) => !translatedMap[k]);
+
+  const requestSectionTranslation = async (key: SectionKey) => {
+    const sec = version.sections[key];
+    if (!sec?.content?.trim()) return null;
+    const def = SECTION_DEFINITIONS.find((d) => d.key === key);
+    const resp = await fetch('/api/translate/section', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({
+        text: sec.content,
+        characterName: version.displayNameEn || version.displayNameZh,
+        franchise: franchise?.nameEn || franchise?.nameZh || '',
+        sectionLabel: def ? `${def.labelEn} (${def.labelZh})` : key,
+        engine: 'auto',
+      }),
+    });
+    const data = await resp.json();
+    if (!resp.ok) {
+      throw new Error(data?.error || `翻译「${def?.labelZh || key}」失败。`);
+    }
+    return {
+      translated: String(data.translatedText || '').trim(),
+      engineUsed: (data.engineUsed === 'gemini' ? 'gemini' : 'machine') as 'gemini' | 'machine',
+      notice: typeof data.notice === 'string' ? data.notice : '',
+      originalSnapshot: sec.content,
+    };
+  };
+
+  const handleTranslateSingleSection = async (key: SectionKey) => {
+    setTranslateError(null);
+    setSavedTranslationFeedback(null);
+    setTranslatingKeys((prev) => ({...prev, [key]: true}));
+    setCollapsed((prev) => ({...prev, [key]: false}));
+    try {
+      const result = await requestSectionTranslation(key);
+      if (result && result.translated) {
+        setTranslatedMap((prev) => ({
+          ...prev,
+          [key]: {
+            translated: result.translated,
+            originalSnapshot: result.originalSnapshot,
+            engineUsed: result.engineUsed,
+            saved: false,
+          },
+        }));
+        if (translationDisplayMode === 'original') {
+          setTranslationDisplayMode('zh');
+        }
+        if (result.notice) {
+          setTranslateNotice(result.notice);
+        }
+      }
+    } catch (err) {
+      setTranslateError(err instanceof Error ? err.message : '翻译失败，请稍后重试。');
+    } finally {
+      setTranslatingKeys((prev) => ({...prev, [key]: false}));
+    }
+  };
+
+  const handleTranslateAllEnglish = async () => {
+    const keysToTranslate =
+      remainingEnglishKeys.length > 0
+        ? remainingEnglishKeys
+        : SECTION_DEFINITIONS.map((d) => d.key).filter(
+            (k) => Boolean(version.sections[k]?.content?.trim()) && !translatedMap[k],
+          );
+
+    if (keysToTranslate.length === 0) return;
+
+    setActiveTab('encyclopedia');
+    setTranslateError(null);
+    setSavedTranslationFeedback(null);
+    setTranslatingAll(true);
+    setTranslationDisplayMode('zh');
+
+    let done = 0;
+    try {
+      for (const key of keysToTranslate) {
+        const def = SECTION_DEFINITIONS.find((d) => d.key === key);
+        setTranslateProgress({
+          done,
+          total: keysToTranslate.length,
+          currentLabel: def?.labelZh || key,
+        });
+        setTranslatingKeys((prev) => ({...prev, [key]: true}));
+        try {
+          const result = await requestSectionTranslation(key);
+          if (result && result.translated) {
+            setTranslatedMap((prev) => ({
+              ...prev,
+              [key]: {
+                translated: result.translated,
+                originalSnapshot: result.originalSnapshot,
+                engineUsed: result.engineUsed,
+                saved: false,
+              },
+            }));
+            if (result.notice) {
+              setTranslateNotice((prev) => prev || result.notice);
+            }
+          }
+        } finally {
+          setTranslatingKeys((prev) => ({...prev, [key]: false}));
+        }
+        done += 1;
+        setTranslateProgress({
+          done,
+          total: keysToTranslate.length,
+          currentLabel: def?.labelZh || key,
+        });
+      }
+    } catch (err) {
+      setTranslateError(err instanceof Error ? err.message : '批量翻译中途遇到错误，已完成部分仍可预览或保存。');
+    } finally {
+      setTranslatingAll(false);
+      setTranslateProgress(null);
+    }
+  };
+
+  const handleSaveTranslatedKeys = async (keys: SectionKey[]) => {
+    const updates: Partial<Record<SectionKey, {content: string; verificationNote: string}>> = {};
+    const saveAsBilingual = translationDisplayMode === 'bilingual';
+
+    for (const key of keys) {
+      const entry = translatedMap[key];
+      if (!entry?.translated) continue;
+      const finalContent = saveAsBilingual
+        ? formatBilingualText(entry.originalSnapshot, entry.translated)
+        : entry.translated;
+      const engineLabel = entry.engineUsed === 'gemini' ? 'AI 百科精译' : '快速翻译';
+      updates[key] = {
+        content: finalContent,
+        verificationNote: saveAsBilingual
+          ? `已保存中英对照译文（${engineLabel}）`
+          : `已保存简体中文译文（${engineLabel}）`,
+      };
+    }
+
+    const count = Object.keys(updates).length;
+    if (count === 0) return;
+
+    setSavingTranslations(true);
+    setTranslateError(null);
+    try {
+      await onSaveTranslatedSections(version, updates);
+      setTranslatedMap((prev) => {
+        const next = {...prev};
+        for (const key of Object.keys(updates) as SectionKey[]) {
+          if (next[key]) {
+            next[key] = {...next[key]!, saved: true};
+          }
+        }
+        return next;
+      });
+      setSavedTranslationFeedback(
+        `已将 ${count} 个卷目的${saveAsBilingual ? '中英对照' : '中文'}译文永久保存到档案中。`,
+      );
+    } catch (err) {
+      setTranslateError(err instanceof Error ? err.message : '保存译文到档案失败，请稍后重试。');
+    } finally {
+      setSavingTranslations(false);
+    }
+  };
+
   const handleSaveSectionSubmit = async (key: SectionKey) => {
     await onSaveSection(
       version,
@@ -242,11 +480,109 @@ export const CharacterProfileView: React.FC<CharacterProfileViewProps> = ({
     setEditingSectionKey(null);
   };
 
+  const handleAutoLookupPortrait = async () => {
+    setPortraitError(null);
+    setPortraitFeedback(null);
+    setPortraitLookingUp(true);
+    try {
+      const resp = await fetch('/api/portrait/lookup', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({
+          characterNameEn: version.displayNameEn || identity?.canonicalNameEn || '',
+          characterNameZh: version.displayNameZh || identity?.canonicalNameZh || '',
+          originalName: version.originalName || identity?.originalName || '',
+          mantleOrTitle: identity?.mantleOrTitle || '',
+          aliases: aliases.map((a) => a.name),
+          performers: performers.map((p) => p.name),
+          appearances: appearances
+            .map((ap) => workMap.get(ap.workId)?.titleEn || workMap.get(ap.workId)?.titleZh || '')
+            .filter(Boolean),
+          versionLabel: version.versionLabel,
+          franchise: franchise?.nameEn || franchise?.nameZh || '',
+          universe: universe?.designation || universe?.nameEn || universe?.nameZh || '',
+          sourceUrls: sources.map((s) => s.url).filter(Boolean),
+        }),
+      });
+      const data = await resp.json();
+      if (!resp.ok) {
+        setPortraitError(data?.error || '未能自动匹配到人物肖像，请尝试本地上传。');
+        return;
+      }
+      const list = Array.isArray(data?.candidates) ? data.candidates : [];
+      setPortraitCandidates(list);
+      if (list.length === 0) {
+        setPortraitError('暂未从百科图库检索到匹配的肖像，您可直接点击右侧「上传肖像」添加本地图片。');
+        return;
+      }
+      // If the profile currently has no portrait, immediately apply & save the top match
+      if (!version.portraitUrl) {
+        const best = list[0];
+        await onSetPortrait(version, best.proxyUrl, best.caption);
+        setPortraitFeedback(
+          list.length > 1
+            ? `已自动匹配并保存「${best.pageTitle}」肖像，下方可切换其他 ${list.length - 1} 张候选图。`
+            : `已自动匹配并保存「${best.pageTitle}」肖像。`,
+        );
+      } else {
+        setPortraitFeedback(`已找到 ${list.length} 张候选肖像，点击任意缩略图即可替换。`);
+      }
+    } catch {
+      setPortraitError('连接肖像匹配服务失败，请稍后重试或使用本地上传。');
+    } finally {
+      setPortraitLookingUp(false);
+    }
+  };
+
+  const handleDirectPortraitUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setPortraitError(null);
+    setPortraitFeedback(null);
+    setPortraitUploading(true);
+    try {
+      const result = await compressImageFileToDataUrl(file, 960);
+      const caption = file.name.replace(/\.[^.]+$/, '').slice(0, 120) || `${version.displayNameZh || version.displayNameEn} 本地上传肖像`;
+      await onSetPortrait(version, result.dataUrl, caption);
+      setPortraitFeedback(`已上传并保存本地肖像（${result.width}×${result.height}，约 ${result.approxKb} KB）。`);
+    } catch (err) {
+      setPortraitError(err instanceof Error ? err.message : '本地肖像图片处理失败。');
+    } finally {
+      setPortraitUploading(false);
+    }
+  };
+
+  const handleLocalGalleryFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setMediaError(null);
+    setMediaUploadInfo(null);
+    setMediaUploading(true);
+    try {
+      const result = await compressImageFileToDataUrl(file, 960);
+      setMediaUrl(result.dataUrl);
+      if (!mediaTitle.trim()) {
+        setMediaTitle(file.name.replace(/\.[^.]+$/, '').slice(0, 120));
+      }
+      setMediaCategory('user_upload');
+      if (!mediaSourceAttr.trim()) {
+        setMediaSourceAttr('用户本地上传收藏图');
+      }
+      setMediaUploadInfo(`已自动优化为 ${result.width}×${result.height}（约 ${result.approxKb} KB），可直接保存到 Firestore 私人画廊。`);
+    } catch (err) {
+      setMediaError(err instanceof Error ? err.message : '本地图片处理失败。');
+    } finally {
+      setMediaUploading(false);
+    }
+  };
+
   const handleAddMediaSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setMediaError(null);
     if (!mediaUrl.trim() || !isSafeHttpOrAssetUrl(mediaUrl.trim())) {
-      setMediaError('请输入有效的 http/https 图片链接。');
+      setMediaError('请上传本地图片或输入有效的 http/https 图片链接。');
       return;
     }
     if (!mediaTitle.trim()) {
@@ -268,6 +604,7 @@ export const CharacterProfileView: React.FC<CharacterProfileViewProps> = ({
     setMediaCaption('');
     setMediaSourceAttr('');
     setMediaCopyright('');
+    setMediaUploadInfo(null);
     setShowAddMedia(false);
   };
 
@@ -347,11 +684,107 @@ export const CharacterProfileView: React.FC<CharacterProfileViewProps> = ({
               Fig. 01 — {version.portraitCaption}
             </p>
           )}
+
+          {/* Direct Portrait Acquisition Bar */}
+          <div className="flex items-center gap-2 pt-1">
+            <button
+              type="button"
+              disabled={portraitLookingUp || portraitUploading}
+              onClick={handleAutoLookupPortrait}
+              className={`flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs transition-colors whitespace-nowrap disabled:opacity-50 cursor-pointer ${
+                !version.portraitUrl
+                  ? 'bg-[#c8a96e] text-[#0e0e10] font-semibold hover:bg-[#dec38e]'
+                  : 'border border-[#f4f1ea]/15 text-[#d6cfc2] hover:border-[#c8a96e] hover:text-[#c8a96e]'
+              }`}
+            >
+              {portraitLookingUp ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Sparkles className="w-3.5 h-3.5" />
+              )}
+              {portraitLookingUp
+                ? '正在匹配肖像…'
+                : version.portraitUrl
+                  ? '更换 / 匹配肖像'
+                  : '自动匹配肖像'}
+            </button>
+
+            <label className="inline-flex items-center justify-center gap-1.5 px-3 py-2 border border-[#f4f1ea]/15 text-xs text-[#d6cfc2] hover:border-[#c8a96e] hover:text-[#c8a96e] transition-colors whitespace-nowrap cursor-pointer">
+              {portraitUploading ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Upload className="w-3.5 h-3.5" />
+              )}
+              <span>{portraitUploading ? '上传中…' : '上传肖像'}</span>
+              <input
+                type="file"
+                accept="image/jpeg,image/png,image/webp,image/gif"
+                onChange={handleDirectPortraitUpload}
+                disabled={portraitUploading || portraitLookingUp}
+                className="sr-only"
+              />
+            </label>
+          </div>
+
+          {portraitFeedback && (
+            <p className="text-xs text-[#c8a96e] leading-relaxed">{portraitFeedback}</p>
+          )}
+          {portraitError && (
+            <p role="alert" className="text-xs text-amber-300 leading-relaxed">
+              {portraitError}
+            </p>
+          )}
+
+          {portraitCandidates.length > 0 && (
+            <div className="border border-[#f4f1ea]/10 bg-[#141418] p-3 space-y-2.5">
+              <div className="flex items-center justify-between text-[11px] text-[#968f84]">
+                <span>百科候选肖像（点击即可切换并保存）</span>
+                <button
+                  type="button"
+                  onClick={() => setPortraitCandidates([])}
+                  className="hover:text-[#f4f1ea] cursor-pointer"
+                >
+                  收起
+                </button>
+              </div>
+              <div className="grid grid-cols-3 gap-2">
+                {portraitCandidates.map((cand) => {
+                  const isActive = version.portraitUrl === cand.proxyUrl;
+                  return (
+                    <button
+                      key={cand.proxyUrl}
+                      type="button"
+                      onClick={async () => {
+                        await onSetPortrait(version, cand.proxyUrl, cand.caption);
+                        setPortraitFeedback(`已切换并保存「${cand.pageTitle}」为角色肖像。`);
+                      }}
+                      title={`${cand.pageTitle} (${cand.sourceLabel})`}
+                      aria-label={`选择 ${cand.pageTitle} 作为角色肖像`}
+                      className={`group relative aspect-[3/4] overflow-hidden border transition-colors cursor-pointer bg-[#0e0e10] ${
+                        isActive
+                          ? 'border-[#c8a96e] ring-1 ring-[#c8a96e]'
+                          : 'border-[#f4f1ea]/15 hover:border-[#c8a96e]/70'
+                      }`}
+                    >
+                      <img
+                        src={cand.proxyUrl}
+                        alt={cand.pageTitle}
+                        className="w-full h-full object-cover object-top"
+                      />
+                      <span className="absolute inset-x-0 bottom-0 bg-[#0e0e10]/85 px-1.5 py-1 text-[10px] text-[#f4f1ea] truncate">
+                        {cand.pageTitle}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </div>
 
-        <div className="lg:col-span-8 space-y-6">
+        <div className="lg:col-span-8 min-w-0 space-y-6">
           <div className="space-y-2">
-            <p className="text-xs font-mono tracking-[0.18em] text-[#c8a96e]">
+            <p className="text-xs font-mono tracking-[0.18em] text-[#c8a96e] break-words">
               {[franchise?.nameEn || franchise?.nameZh, universe?.designation || universe?.nameEn, version.primaryMedium]
                 .filter(Boolean)
                 .join(' / ')}
@@ -498,6 +931,20 @@ export const CharacterProfileView: React.FC<CharacterProfileViewProps> = ({
               编辑档案
             </button>
 
+            {englishSectionKeys.length > 0 && (
+              <button
+                type="button"
+                disabled={translatingAll}
+                onClick={handleTranslateAllEnglish}
+                className="inline-flex items-center gap-2 px-4 py-2.5 text-sm bg-[#c8a96e] text-[#0e0e10] font-semibold hover:bg-[#dec38e] disabled:opacity-60 transition-colors whitespace-nowrap cursor-pointer"
+              >
+                {translatingAll ? <Loader2 className="w-4 h-4 animate-spin" /> : <Languages className="w-4 h-4" />}
+                {translatingAll && translateProgress
+                  ? `正在翻译 (${translateProgress.done}/${translateProgress.total})…`
+                  : `一键翻译为中文 (${englishSectionKeys.length} 卷)`}
+              </button>
+            )}
+
             <button
               type="button"
               onClick={() =>
@@ -550,7 +997,7 @@ export const CharacterProfileView: React.FC<CharacterProfileViewProps> = ({
       </section>
 
       {/* Profile Workspace Tabs */}
-      <div role="tablist" aria-label="人物详情分区" className="flex items-center gap-6 border-b border-[#f4f1ea]/10">
+      <div role="tablist" aria-label="人物详情分区" className="flex items-center gap-6 border-b border-[#f4f1ea]/10 overflow-x-auto">
         {[
           {key: 'encyclopedia' as const, label: '百科全书（14 卷）'},
           {key: 'gallery' as const, label: `图片画廊 (${mediaAssets.length})`},
@@ -626,7 +1073,124 @@ export const CharacterProfileView: React.FC<CharacterProfileViewProps> = ({
           </aside>
 
           {/* 14 Collapsible Chapters */}
-          <div className="lg:col-span-9 space-y-6">
+          <div className="lg:col-span-9 min-w-0 space-y-6">
+            {/* Contextual Translation Bar when English chapters or active translations exist */}
+            {(englishSectionKeys.length > 0 ||
+              translatedEntries.length > 0 ||
+              translateError ||
+              savedTranslationFeedback) && (
+              <div
+                data-testid="profile-translation-bar"
+                className="border border-[#c8a96e]/35 bg-[#18171d] px-4 sm:px-5 py-4 space-y-3"
+              >
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="flex items-start gap-2.5 min-w-0">
+                    <Languages className="w-4 h-4 text-[#c8a96e] shrink-0 mt-0.5" />
+                    <div className="space-y-0.5 text-xs">
+                      {translatingAll && translateProgress ? (
+                        <p className="text-[#f4f1ea] font-medium">
+                          正在翻译第 {translateProgress.done + 1} / {translateProgress.total} 卷：{translateProgress.currentLabel}…
+                        </p>
+                      ) : translatedEntries.length > 0 ? (
+                        <p className="text-[#f4f1ea] font-medium">
+                          已完成 {translatedEntries.length} 个卷目的简体中文翻译
+                          {remainingEnglishKeys.length > 0 && (
+                            <span className="text-[#968f84] font-normal">
+                              （还有 {remainingEnglishKeys.length} 卷英文待翻译）
+                            </span>
+                          )}
+                        </p>
+                      ) : (
+                        <p className="text-[#f4f1ea] font-medium">
+                          检测到本档案包含 {englishSectionKeys.length} 个英文卷目，支持一键翻译为中文或逐卷点击「翻译」
+                        </p>
+                      )}
+                      {translateNotice && <p className="text-[#968f84]">{translateNotice}</p>}
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    {translatedEntries.length > 0 && (
+                      <div
+                        role="group"
+                        aria-label="译文显示模式"
+                        className="inline-flex border border-[#f4f1ea]/15 bg-[#0e0e10] text-xs"
+                      >
+                        {(
+                          [
+                            {key: 'zh', label: '中文'},
+                            {key: 'bilingual', label: '中英对照'},
+                            {key: 'original', label: '原文'},
+                          ] as const
+                        ).map((opt) => (
+                          <button
+                            key={opt.key}
+                            type="button"
+                            onClick={() => setTranslationDisplayMode(opt.key)}
+                            aria-pressed={translationDisplayMode === opt.key}
+                            className={`px-2.5 py-1.5 transition-colors cursor-pointer ${
+                              translationDisplayMode === opt.key
+                                ? 'bg-[#c8a96e] text-[#0e0e10] font-semibold'
+                                : 'text-[#d6cfc2] hover:text-[#f4f1ea]'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+
+                    {remainingEnglishKeys.length > 0 && (
+                      <button
+                        type="button"
+                        disabled={translatingAll}
+                        onClick={handleTranslateAllEnglish}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-[#c8a96e] text-[#0e0e10] text-xs font-semibold hover:bg-[#dec38e] disabled:opacity-60 whitespace-nowrap cursor-pointer"
+                      >
+                        {translatingAll ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Languages className="w-3.5 h-3.5" />
+                        )}
+                        {translatedEntries.length > 0 ? '继续翻译剩余卷目' : '一键翻译全部为中文'}
+                      </button>
+                    )}
+
+                    {unsavedTranslationEntries.length > 0 && translationDisplayMode !== 'original' && (
+                      <button
+                        type="button"
+                        disabled={savingTranslations || translatingAll}
+                        onClick={() =>
+                          handleSaveTranslatedKeys(unsavedTranslationEntries.map(([k]) => k))
+                        }
+                        className="inline-flex items-center gap-1.5 px-3.5 py-1.5 border border-[#c8a96e] text-[#c8a96e] hover:bg-[#c8a96e] hover:text-[#0e0e10] text-xs font-semibold disabled:opacity-60 whitespace-nowrap cursor-pointer"
+                      >
+                        {savingTranslations ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Check className="w-3.5 h-3.5" />
+                        )}
+                        {savingTranslations
+                          ? '正在保存…'
+                          : `保存${translationDisplayMode === 'bilingual' ? '中英对照' : '中文'}到档案`}
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {savedTranslationFeedback && (
+                  <p className="text-xs text-[#c8a96e] border-t border-[#f4f1ea]/10 pt-2">
+                    {savedTranslationFeedback}
+                  </p>
+                )}
+                {translateError && (
+                  <p role="alert" className="text-xs text-amber-200 border-t border-amber-500/25 pt-2">
+                    {translateError}
+                  </p>
+                )}
+              </div>
+            )}
+
             {SECTION_DEFINITIONS.map((def) => {
               const sec = version.sections[def.key] || {
                 content: '',
@@ -651,6 +1215,17 @@ export const CharacterProfileView: React.FC<CharacterProfileViewProps> = ({
                 : hasStructured
                   ? 'partial'
                   : 'missing';
+              const isEnglishSection = hasProse && detectNeedsChineseTranslation(sec.content);
+              const translatedEntry = translatedMap[def.key];
+              const isTranslatingThis = Boolean(translatingKeys[def.key]);
+              const renderedProse =
+                translatedEntry && translationDisplayMode === 'zh'
+                  ? translatedEntry.translated
+                  : translatedEntry && translationDisplayMode === 'bilingual'
+                    ? formatBilingualText(translatedEntry.originalSnapshot, translatedEntry.translated)
+                    : translatedEntry && translationDisplayMode === 'original'
+                      ? translatedEntry.originalSnapshot
+                      : sec.content;
 
               return (
                 <section
@@ -658,36 +1233,77 @@ export const CharacterProfileView: React.FC<CharacterProfileViewProps> = ({
                   id={`section-${def.key}`}
                   className="scroll-mt-24 border border-[#f4f1ea]/10 bg-[#141418]"
                 >
-                  <div className="px-6 py-4 flex items-center justify-between gap-4 border-b border-[#f4f1ea]/10">
+                  <div className="px-4 sm:px-6 py-3.5 sm:py-4 flex items-center justify-between gap-2.5 sm:gap-4 border-b border-[#f4f1ea]/10">
                     <button
                       type="button"
                       onClick={() => toggleSection(def.key)}
                       aria-expanded={!isCollapsed}
-                      className="flex items-baseline gap-3 text-left min-w-0 flex-1 cursor-pointer"
+                      className="flex items-baseline gap-2.5 sm:gap-3 text-left min-w-0 flex-1 cursor-pointer"
                     >
                       <span className="font-mono text-xs text-[#c8a96e] shrink-0">{def.number}</span>
-                      <h2 className="font-serif text-xl sm:text-2xl font-semibold text-[#f4f1ea] truncate">
+                      <h2 className="font-serif text-lg sm:text-2xl font-semibold text-[#f4f1ea] truncate">
                         {def.labelEn} · {def.labelZh}
                       </h2>
                     </button>
 
-                    <div className="flex items-center gap-3 shrink-0 text-xs">
-                      <span className={isMissing ? 'text-[#7c766d]' : 'text-[#c8a96e]'}>
+                    <div className="flex items-center gap-2.5 sm:gap-3 shrink-0 text-xs">
+                      <span
+                        className={`hidden sm:inline ${isMissing ? 'text-[#7c766d]' : 'text-[#c8a96e]'}`}
+                      >
                         {STATUS_LABEL[effectiveStatus]}
                       </span>
                       {!isMissing && (
-                        <span className="hidden sm:inline text-[#968f84]">
+                        <span className="hidden md:inline text-[#968f84]">
                           · {EVIDENCE_LABEL[sec.evidenceLevel]}
                         </span>
                       )}
                       {isManuallyEdited && (
-                        <span className="hidden md:inline text-[#d6cfc2]">· 手动修订保护</span>
+                        <span className="hidden lg:inline text-[#d6cfc2]">· 手动修订保护</span>
+                      )}
+                      {hasProse && !isEditing && (
+                        <button
+                          type="button"
+                          disabled={isTranslatingThis || translatingAll}
+                          onClick={() => {
+                            if (translatedEntry) {
+                              setTranslationDisplayMode((prev) => (prev === 'original' ? 'zh' : 'original'));
+                              setCollapsed((prev) => ({...prev, [def.key]: false}));
+                            } else {
+                              void handleTranslateSingleSection(def.key);
+                            }
+                          }}
+                          aria-label={
+                            translatedEntry
+                              ? `切换 ${def.labelZh} 原文与译文`
+                              : `翻译 ${def.labelZh} 为中文`
+                          }
+                          className={`inline-flex items-center gap-1 transition-colors whitespace-nowrap disabled:opacity-50 cursor-pointer ${
+                            isEnglishSection || translatedEntry
+                              ? 'text-[#c8a96e] hover:text-[#dec38e] font-medium'
+                              : 'text-[#968f84] hover:text-[#c8a96e]'
+                          }`}
+                        >
+                          {isTranslatingThis ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <Languages className="w-3.5 h-3.5" />
+                          )}
+                          <span>
+                            {isTranslatingThis
+                              ? '翻译中'
+                              : translatedEntry
+                                ? translationDisplayMode === 'original'
+                                  ? '看译文'
+                                  : '看原文'
+                                : '翻译'}
+                          </span>
+                        </button>
                       )}
                       <button
                         type="button"
                         onClick={() => beginEditSection(def.key)}
                         aria-label={`编辑 ${def.labelZh}`}
-                        className="text-[#968f84] hover:text-[#c8a96e] transition-colors cursor-pointer"
+                        className="text-[#968f84] hover:text-[#c8a96e] transition-colors whitespace-nowrap cursor-pointer"
                       >
                         编辑
                       </button>
@@ -703,7 +1319,7 @@ export const CharacterProfileView: React.FC<CharacterProfileViewProps> = ({
                   </div>
 
                   {!isCollapsed && (
-                    <div className="p-6 space-y-5">
+                    <div className="p-4 sm:p-6 space-y-5">
                       {isEditing ? (
                         <div className="space-y-4">
                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -784,12 +1400,53 @@ export const CharacterProfileView: React.FC<CharacterProfileViewProps> = ({
                               </button>
                             </div>
                           ) : hasProse ? (
-                            <div
-                              className={`archive-prose whitespace-pre-line text-[15px] ${
-                                def.key === 'overview' ? 'archive-dropcap' : ''
-                              }`}
-                            >
-                              {sec.content}
+                            <div className="space-y-4">
+                              <div
+                                className={`archive-prose whitespace-pre-line text-[15px] [overflow-wrap:anywhere] ${
+                                  def.key === 'overview' ? 'archive-dropcap' : ''
+                                }`}
+                              >
+                                {renderedProse}
+                              </div>
+
+                              {translatedEntry && (
+                                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#f4f1ea]/10 pt-3 text-xs">
+                                  <span className="text-[#968f84]">
+                                    {translationDisplayMode === 'original'
+                                      ? '当前显示英文原文'
+                                      : translationDisplayMode === 'bilingual'
+                                        ? `中英对照视图（${translatedEntry.engineUsed === 'gemini' ? 'AI 百科精译' : '快速翻译'}）`
+                                        : `简体中文译文（${translatedEntry.engineUsed === 'gemini' ? 'AI 百科精译' : '快速翻译'}）`}
+                                    {translatedEntry.saved && (
+                                      <span className="text-[#c8a96e] ml-2">· 已保存至档案</span>
+                                    )}
+                                  </span>
+
+                                  <div className="flex items-center gap-3">
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setTranslationDisplayMode((prev) =>
+                                          prev === 'bilingual' ? 'zh' : 'bilingual',
+                                        )
+                                      }
+                                      className="text-[#d6cfc2] hover:text-[#c8a96e] cursor-pointer"
+                                    >
+                                      {translationDisplayMode === 'bilingual' ? '切换纯中文' : '中英对照'}
+                                    </button>
+                                    {!translatedEntry.saved && translationDisplayMode !== 'original' && (
+                                      <button
+                                        type="button"
+                                        disabled={savingTranslations}
+                                        onClick={() => handleSaveTranslatedKeys([def.key])}
+                                        className="text-[#c8a96e] font-medium hover:text-[#dec38e] disabled:opacity-50 cursor-pointer"
+                                      >
+                                        保存本卷译文
+                                      </button>
+                                    )}
+                                  </div>
+                                </div>
+                              )}
                             </div>
                           ) : null}
                           {sec.verificationNote && hasProse && (
@@ -1097,18 +1754,46 @@ export const CharacterProfileView: React.FC<CharacterProfileViewProps> = ({
                     <option value="user_upload">私人收藏图</option>
                   </select>
                 </div>
-                <div className="sm:col-span-2">
-                  <label htmlFor="media-url" className="block text-xs text-[#d6cfc2] mb-1">
-                    图片地址 URL *
-                  </label>
+                <div className="sm:col-span-2 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <label htmlFor="media-url" className="block text-xs text-[#d6cfc2]">
+                      上传本地图片 或 输入图片 URL *
+                    </label>
+                    <label className="inline-flex items-center gap-1.5 px-3 py-1.5 border border-[#c8a96e]/50 text-xs text-[#c8a96e] hover:bg-[#c8a96e] hover:text-[#0e0e10] transition-colors cursor-pointer">
+                      <Upload className="w-3.5 h-3.5" />
+                      {mediaUploading ? '正在优化压缩…' : '选择本地图片上传'}
+                      <input
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp,image/gif"
+                        onChange={handleLocalGalleryFileChange}
+                        disabled={mediaUploading}
+                        className="sr-only"
+                      />
+                    </label>
+                  </div>
                   <input
                     id="media-url"
                     type="text"
-                    value={mediaUrl}
-                    onChange={(e) => setMediaUrl(e.target.value)}
-                    placeholder="https://..."
+                    value={mediaUrl.startsWith('data:image/') ? '[已载入本地压缩影像 — 可点击上方重新选择]' : mediaUrl}
+                    onChange={(e) => {
+                      setMediaUploadInfo(null);
+                      setMediaUrl(e.target.value);
+                    }}
+                    placeholder="https://... 或点击右上角直接上传本地 JPG/PNG/WebP"
                     className="w-full bg-[#0e0e10] border border-[#f4f1ea]/15 px-3 py-2 text-sm text-[#f4f1ea]"
                   />
+                  {mediaUploadInfo && (
+                    <div className="flex items-center gap-3 pt-1">
+                      {mediaUrl.startsWith('data:image/') && (
+                        <img
+                          src={mediaUrl}
+                          alt="上传预览"
+                          className="w-14 h-14 object-cover border border-[#f4f1ea]/15 shrink-0"
+                        />
+                      )}
+                      <p className="text-xs text-[#c8a96e]">{mediaUploadInfo}</p>
+                    </div>
+                  )}
                 </div>
                 <div>
                   <label htmlFor="media-source" className="block text-xs text-[#d6cfc2] mb-1">
@@ -1206,14 +1891,23 @@ export const CharacterProfileView: React.FC<CharacterProfileViewProps> = ({
                     </div>
                     <div className="border-t border-[#f4f1ea]/10 pt-2.5 flex items-center justify-between gap-2 text-[11px] text-[#968f84]">
                       <span className="truncate">{asset.sourceAttribution || '来源待补充'}</span>
-                      <button
-                        type="button"
-                        onClick={() => onDeleteMediaAsset(asset.id)}
-                        aria-label={`删除图片 ${asset.title}`}
-                        className="text-[#968f84] hover:text-red-400 shrink-0 cursor-pointer"
-                      >
-                        删除
-                      </button>
+                      <div className="flex items-center gap-3 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => onSetPortrait(version, asset.url, asset.title)}
+                          className="text-[#c8a96e] hover:text-[#dec38e] cursor-pointer"
+                        >
+                          设为肖像
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onDeleteMediaAsset(asset.id)}
+                          aria-label={`删除图片 ${asset.title}`}
+                          className="text-[#968f84] hover:text-red-400 cursor-pointer"
+                        >
+                          删除
+                        </button>
+                      </div>
                     </div>
                   </figcaption>
                 </figure>
